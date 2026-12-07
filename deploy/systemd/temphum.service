@@ -1,0 +1,25 @@
+[Unit]
+Description=Temperature & Humidity Monitoring portal (MQTT listener + web)
+After=network-online.target postgresql.service mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=temphum
+Group=temphum
+WorkingDirectory=/opt/temphum/app/backend
+EnvironmentFile=/etc/temphum/temphum.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/opt/temphum/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${APP_PORT} --no-access-log
+Restart=always
+RestartSec=5
+# Hardening: the service only needs the network and read access to its code
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

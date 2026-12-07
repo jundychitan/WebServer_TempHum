@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     timesync_topic: str = "server_data/timeSync"
     timesync_interval_s: int = 30
 
+    # Portal login (HTTP Basic auth). Disabled while portal_password is empty.
+    portal_username: str = "admin"
+    portal_password: str | None = None
+
     # Display / device time zone (devices assume PHT for zone-less times)
     local_tz: str = "Asia/Manila"
 

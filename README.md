@@ -17,9 +17,22 @@ rationale, schema and roadmap.
 | MQTT listener: live state, conditional recording, online/offline, time sync broadcast | done |
 | `GET /api/health`, `GET /api/live`, `WS /ws/live`, temporary check page at `/` | done |
 | History API: sensor graphs (auto-downsampled), location sparklines, sortable/paged range table | done, see [API](docs/ARCHITECTURE.md#4-history-api-task-2) |
-| Dashboard UI, xlsx export, deployment | next tasks |
+| Deployment: one-script install/update (Mosquitto, PostgreSQL, systemd, backups, firewall, portal login) | done, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
+| Dashboard UI, xlsx export | next tasks |
 
-## Quick start
+## Deploy to a server
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jundychitan/WebServer_TempHum/claude/nice-feynman-xugjv9/deploy/install.sh -o install.sh
+```
+
+```bash
+sudo bash install.sh
+```
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for details, device settings and backups.
+
+## Quick start (development)
 
 Requirements: Python 3.11+, PostgreSQL 14+, and an MQTT broker (Mosquitto).
 

@@ -1,0 +1,7 @@
+[Unit]
+Description=Nightly PostgreSQL backup of the Temperature & Humidity portal
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/temphum/app/deploy/backup.sh

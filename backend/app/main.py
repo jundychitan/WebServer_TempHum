@@ -13,6 +13,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
 from app.api.routes import router as api_router
+from app.auth import BasicAuthMiddleware
 from app.config import settings
 from app.db import create_pool, migrate
 from app.mqtt.listener import MqttListener
@@ -67,6 +68,10 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Temperature & Humidity Monitoring", lifespan=lifespan)
 app.include_router(api_router)
+if settings.portal_password:
+    app.add_middleware(BasicAuthMiddleware, username=settings.portal_username, password=settings.portal_password)
+else:
+    log.warning("PORTAL_PASSWORD is not set: the portal is open to anyone who can reach it")
 
 
 @app.get("/api/health")

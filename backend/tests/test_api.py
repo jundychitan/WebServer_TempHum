@@ -79,6 +79,7 @@ def test_locations_and_sensors(client):
     assert [s["device_id"] for s in sensors] == ["A4CF00000001", "A4CF00000002"]
     s3 = client.get("/api/sensors/3").json()
     assert s3["location"] == "Warehouse" and s3["last_recorded"] is None
+    assert s3["mac"] == "A4:CF:00:00:00:03"         # same format as the live view and devices
     assert client.get("/api/sensors/999").status_code == 404
 
 

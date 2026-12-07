@@ -91,7 +91,7 @@ class RangeFilter:
 
 
 READING_COLUMNS = """
-    r.ts, r.sensor_id, s.mac::text AS mac, s.device_id,
+    r.ts, r.sensor_id, upper(s.mac::text) AS mac, s.device_id,
     coalesce(s.name, s.device_id) AS sensor_name,
     coalesce(l.display_name, l.name, 'Unassigned') AS location,
     r.temperature, r.humidity,

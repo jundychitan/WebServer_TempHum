@@ -26,6 +26,7 @@ Both are implemented in `backend/`.
 | Live updates     | **WebSocket** (`/ws/live`) from the backend        | The 72 sensors send 7 messages per second; pushing them is cheaper than polling and gives instant updates. Browsers never connect to the broker directly, so broker credentials stay on the server. |
 | Frontend         | **Svelte 5 + Vite**, built to static files served by FastAPI; **uPlot** for charts | No Node.js runs on the server. Svelte produces small, fast bundles, which helps phones. uPlot (about 45 KB) draws 72 sparklines plus large 24 h charts without lag, where Chart.js and ECharts slow down at this point count. |
 | Reverse proxy    | **Caddy** (later, when a domain is available)      | Automatic HTTPS. Uvicorn serves port 8000 directly until then. |
+| Deployment       | **One bash script** + systemd (no Docker)          | Uses the least RAM on the 1 GB test Linode, and there is no container runtime to maintain. Re-running the script updates the app. See [DEPLOYMENT.md](DEPLOYMENT.md). |
 
 **Footprint.** The whole stack runs on the existing 1–2 GB Linode (`172.104.42.220`). Expected use:
 about 80 MB for the backend, about 150 MB for PostgreSQL and about 5 MB for Mosquitto. No paid
@@ -229,9 +230,8 @@ See the [README](../README.md#quick-start).
 2. **Task 3: Frontend dashboard.** Svelte + uPlot, built as described in section 5.
 3. **Task 4: Range extraction page and xlsx export.** Uses `openpyxl` in write-only mode with
    formatted headers, PHT times and one sheet per location or a single combined sheet.
-4. **Task 5: Deployment on 172.104.42.220.**
-   - Systemd units for the backend, plus Mosquitto users and ACLs.
-   - Firewall: allow 1883 and 8000 only.
-   - Backups with nightly `pg_dump`. This is essential because data is kept forever. Copy the dumps
-     off the server too.
-   - Portal login.
+4. ~~Task 5: Deployment~~ (done early, see [DEPLOYMENT.md](DEPLOYMENT.md)).
+   - `deploy/install.sh` installs and updates everything.
+   - The portal is protected with a password (HTTP Basic auth, `app/auth.py`). A proper login page
+     comes with the dashboard.
+   - HTTPS will follow once a hostname is chosen.

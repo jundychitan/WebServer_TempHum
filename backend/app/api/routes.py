@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api")
 MAX_PAGE_SIZE = 1000
 
 SENSOR_SQL = """
-    SELECT s.id, s.mac::text AS mac, s.device_id, s.name,
+    SELECT s.id, upper(s.mac::text) AS mac, s.device_id, s.name,
            coalesce(s.name, s.device_id) AS display_name,
            s.location_id, coalesce(l.display_name, l.name, 'Unassigned') AS location,
            host(s.ip) AS ip, s.temp_low, s.temp_high, s.hum_low, s.hum_high,

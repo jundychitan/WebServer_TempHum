@@ -1,0 +1,129 @@
+# Deployment
+
+One script, `deploy/install.sh`, installs everything on a single server:
+
+- **Mosquitto**: MQTT broker on port 1883, with a password and access rules.
+- **PostgreSQL**: database, local connections only, memory sized to the server.
+- **The portal**: a systemd service on port 8000, with a login.
+- **Nightly database backup**: 02:30, keeps 7 dumps.
+- **Firewall (ufw)**: only SSH, 1883 and 8000 are open.
+
+Supported systems: **Ubuntu 24.04 / 22.04** (both tested), and Debian 12 (should work, not yet tested).
+
+## Servers
+
+| | Test | Production |
+|---|---|---|
+| Linode | 1 GB RAM, `http://172.104.42.220:8000/` | 4–8 GB RAM |
+| PostgreSQL memory | 128 MB cache, plus a 1 GB swap file as a safety net | 25% of RAM (max 2 GB) cache |
+| Expected memory use | about 200 MB in total (measured: PostgreSQL 107 MB, portal 54 MB, Mosquitto 9 MB) | same, plus cache |
+
+The script detects the RAM and picks the settings. After resizing a Linode, run it again.
+
+## Install (first time)
+
+1. Log in to the server as root, or as a user with sudo:
+   ```bash
+   ssh root@172.104.42.220
+   ```
+2. Download and run the installer. It takes about 2–5 minutes.
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/jundychitan/WebServer_TempHum/claude/nice-feynman-xugjv9/deploy/install.sh -o install.sh
+   ```
+   ```bash
+   sudo bash install.sh
+   ```
+3. The final box shows:
+   - the **portal password** (user `admin`)
+   - the **device MQTT password** (user `esp32rtu`)
+
+   Both are also saved on the server, readable only by root:
+   ```bash
+   sudo cat /etc/temphum/secrets
+   ```
+4. To share the result, paste the log file rather than the screen. **The log contains no passwords**:
+   ```bash
+   sudo cat /var/log/temphum-install.log
+   ```
+
+If a step fails, the script stops and prints the line number. Fix the cause and run the same command
+again: it is safe to re-run.
+
+**Linode Cloud Firewall:** if you use one in the Linode dashboard, it must also allow TCP 22, 1883
+and 8000.
+
+## Configure the transmitters
+
+On each ESP32, open the device's **Device Configuration** page and set the MQTT section:
+
+| Field | Value |
+|---|---|
+| Server | `172.104.42.220` |
+| Port | `1883` |
+| Username | `esp32rtu` |
+| Password | the device password from the install summary |
+| Base topic | leave the default `esp32rtu/<MAC>` |
+
+Within a few seconds:
+- The sensor appears on `http://172.104.42.220:8000/`.
+- The device's Monitor page shows the clock as synced. The server broadcasts the time every 30 s.
+
+## Update
+
+Run the same command again. It:
+- pulls the latest code,
+- updates dependencies,
+- applies database migrations,
+- restarts the portal,
+- keeps all passwords and data.
+
+```bash
+sudo bash install.sh
+```
+
+## Day-to-day commands
+
+| Task | Command |
+|---|---|
+| Service status | `systemctl status temphum` |
+| Live log | `journalctl -u temphum -f` |
+| Health (no login needed) | `curl http://127.0.0.1:8000/api/health` |
+| Restart | `sudo systemctl restart temphum` |
+| Change a setting | edit `/etc/temphum/temphum.env`, then restart |
+| Backup now | `sudo /opt/temphum/app/deploy/backup.sh` |
+| List backups | `sudo ls -lh /var/backups/temphum` |
+| Restore a backup | `sudo -u postgres pg_restore --clean --if-exists -d temphum /var/backups/temphum/<file>.dump` |
+
+## Backups (data is kept forever)
+
+- The timer writes a dump to `/var/backups/temphum` every night and keeps the newest 7.
+- **A backup that lives only on the server is lost together with the server.** Copy the dumps
+  elsewhere regularly. Two options:
+  - Linode Backups, a paid add-on that snapshots the whole disk.
+  - From your PC:
+    ```bash
+    scp root@172.104.42.220:/var/backups/temphum/*.dump .
+    ```
+
+## Security notes
+
+- **Logins:** the portal login, MQTT and SSH are all password or key protected, and PostgreSQL is
+  not reachable from outside.
+- **Device permissions:** devices may only publish their own readings and read the time broadcast.
+  They cannot send a fake time to the other devices.
+- **No encryption yet:** there is no domain or SSL, so portal and MQTT passwords cross the network
+  unencrypted. Before production, add HTTPS. A free hostname such as `172-104-42-220.sslip.io` with
+  Caddy works without buying a domain.
+
+## Files on the server
+
+| Path | Content |
+|---|---|
+| `/opt/temphum/app` | code (git checkout, owned by root, read-only for the service) |
+| `/opt/temphum/venv` | Python environment |
+| `/etc/temphum/temphum.env` | portal settings (`root:temphum 640`) |
+| `/etc/temphum/secrets` | generated passwords (`root 600`) |
+| `/etc/mosquitto/conf.d/temphum.conf`, `acl`, `passwd` | broker configuration |
+| `/etc/postgresql/*/main/conf.d/temphum.conf` | PostgreSQL memory settings |
+| `/var/backups/temphum` | nightly dumps |
+| `/var/log/temphum-install.log` | last install log (no passwords) |

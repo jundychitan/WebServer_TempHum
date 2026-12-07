@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly backup of the Temperature & Humidity database
+
+[Timer]
+# 02:30 server time; Persistent runs a missed backup after downtime
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
