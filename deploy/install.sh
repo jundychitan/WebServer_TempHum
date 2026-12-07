@@ -16,7 +16,8 @@
 # Options (environment variables):
 #   BRANCH=...            git branch to deploy (default below)
 #   APP_PORT=8000         portal port
-#   ENABLE_FIREWALL=yes   set to "no" to leave the firewall alone
+#   ENABLE_FIREWALL=yes   set to "no" to leave the firewall alone. The choice is
+#                         remembered in /etc/temphum/install.conf for later runs.
 #   PG_MEMORY_MB=...      size PostgreSQL for this much RAM (default: the server's RAM)
 # =============================================================================
 set -euo pipefail
@@ -25,7 +26,7 @@ REPO_URL=${REPO_URL:-https://github.com/jundychitan/WebServer_TempHum.git}
 BRANCH=${BRANCH:-claude/nice-feynman-xugjv9}
 APP_PORT=${APP_PORT:-8000}
 MQTT_PORT=1883
-ENABLE_FIREWALL=${ENABLE_FIREWALL:-yes}
+ENABLE_FIREWALL_ARG=${ENABLE_FIREWALL:-}   # final value is decided after reading install.conf
 
 APP_USER=temphum
 APP_DIR=/opt/temphum
@@ -256,6 +257,12 @@ fi
 
 # -----------------------------------------------------------------------------
 say "Firewall"
+# Command line wins, then the choice saved by an earlier run, then "yes"
+INSTALL_CONF=$ETC_DIR/install.conf
+SAVED_FIREWALL=$( { sed -n "s/^ENABLE_FIREWALL=//p" "$INSTALL_CONF" 2>/dev/null || true; } | tail -1)
+ENABLE_FIREWALL=${ENABLE_FIREWALL_ARG:-${SAVED_FIREWALL:-yes}}
+[[ $ENABLE_FIREWALL == yes || $ENABLE_FIREWALL == no ]] || die "ENABLE_FIREWALL must be yes or no"
+printf '# Choices remembered by install.sh\nENABLE_FIREWALL=%s\n' "$ENABLE_FIREWALL" > "$INSTALL_CONF"
 if [[ $ENABLE_FIREWALL == yes ]]; then
   apt-get install -y -q ufw >/dev/null
   # Never lock out SSH: always allow 22, plus any port sshd is configured on or
@@ -289,7 +296,7 @@ if [[ $ENABLE_FIREWALL == yes ]]; then
     warn "could not enable ufw; the ports are not firewalled"
   fi
 else
-  info "skipped (ENABLE_FIREWALL=$ENABLE_FIREWALL)"
+  info "skipped: ENABLE_FIREWALL=no (remembered in $INSTALL_CONF; the firewall is left as it is)"
 fi
 
 # -----------------------------------------------------------------------------

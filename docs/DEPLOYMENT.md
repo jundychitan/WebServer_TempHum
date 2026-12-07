@@ -138,5 +138,18 @@ WARNING: port 3306 (mariadbd) accepts network connections but is now blocked by 
   If other machines must reach it: sudo ufw allow 3306/tcp
 ```
 
-Firewall rules that existed before the install are kept. To leave the firewall untouched, install
-with `sudo ENABLE_FIREWALL=no bash install.sh`.
+Firewall rules that existed before the install are kept.
+
+**To keep the firewall off** (for example on a server shared with other applications):
+
+```bash
+sudo ufw disable
+```
+
+```bash
+sudo ENABLE_FIREWALL=no bash install.sh
+```
+
+The second command records the choice in `/etc/temphum/install.conf`, so later updates with a plain
+`sudo bash install.sh` leave the firewall alone. To turn it back on later, run
+`sudo ENABLE_FIREWALL=yes bash install.sh`.
