@@ -8,7 +8,7 @@ One script, `deploy/install.sh`, installs everything on a single server:
 - **Nightly database backup**: 02:30, keeps 7 dumps.
 - **Firewall (ufw)**: only SSH, 1883 and 8000 are open.
 
-Supported systems: **Ubuntu 24.04 / 22.04** (both tested), and Debian 12 (should work, not yet tested).
+Supported systems: **Debian 13** (the test Linode) and **Ubuntu 24.04 / 22.04** (all tested). Debian 12 should work but is untested.
 
 ## Servers
 
@@ -127,3 +127,16 @@ sudo bash install.sh
 | `/etc/postgresql/*/main/conf.d/temphum.conf` | PostgreSQL memory settings |
 | `/var/backups/temphum` | nightly dumps |
 | `/var/log/temphum-install.log` | last install log (no passwords) |
+
+## If the server also runs other software
+
+The firewall step blocks every incoming port except SSH, 1883 and 8000. The installer lists any
+other service that listens on the network, and the command to keep it reachable, for example:
+
+```
+WARNING: port 3306 (mariadbd) accepts network connections but is now blocked by the firewall.
+  If other machines must reach it: sudo ufw allow 3306/tcp
+```
+
+Firewall rules that existed before the install are kept. To leave the firewall untouched, install
+with `sudo ENABLE_FIREWALL=no bash install.sh`.

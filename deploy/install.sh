@@ -2,7 +2,7 @@
 # =============================================================================
 # Temperature & Humidity Monitoring portal: install or update on one server.
 #
-# Supported: Ubuntu 22.04 / 24.04, Debian 12 (fresh Linode images are fine).
+# Supported: Debian 13, Ubuntu 22.04 / 24.04 (tested); Debian 12 (untested).
 # Installs Mosquitto, PostgreSQL, the backend (systemd service on port 8000),
 # a nightly database backup and (optionally) the ufw firewall.
 #
@@ -82,8 +82,10 @@ if (( MEM_MB < 2048 )) && [[ -z "$(swapon --noheadings 2>/dev/null)" ]]; then
   else
     warn "could not enable swap (not allowed in this environment); continuing without it"
   fi
+elif (( MEM_MB < 2048 )); then
+  info "swap already present: $(swapon --noheadings --show=SIZE 2>/dev/null | paste -sd+ | sed 's/+/ + /g')"
 else
-  info "not needed (RAM >= 2 GB or swap already present)"
+  info "not needed (RAM >= 2 GB)"
 fi
 
 # -----------------------------------------------------------------------------
@@ -263,10 +265,26 @@ if [[ $ENABLE_FIREWALL == yes ]]; then
                  ss -Htlnp 2>/dev/null | awk '/sshd|"systemd"/ {n = split($4, a, ":"); print a[n]}' || true
                } | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')
   for p in $SSH_PORTS; do ufw allow "$p/tcp" comment 'SSH' >/dev/null; done
+  # Other services listening on the network would be blocked: name them
+  KEEP="$SSH_PORTS $MQTT_PORT $APP_PORT"
+  OTHER=$(ss -Htlnp 2>/dev/null | awk -v keep=" $KEEP " '
+      { addr = $4; n = split(addr, a, ":"); port = a[n]
+        if (addr ~ /^(127\.|\[::1\])/) next                 # loopback only: not affected
+        if (index(keep, " " port " ")) next
+        name = "?"; if (match($0, /\("[^"]+"/)) name = substr($0, RSTART + 2, RLENGTH - 3)
+        print port "/" name }' | sort -u -t/ -k1,1n | tr '\n' ' ')
+  ALLOWED_BEFORE=$(ufw status 2>/dev/null | awk '/ALLOW/ {print $1}' | tr '\n' ' ')
   ufw allow "$MQTT_PORT/tcp" comment 'MQTT devices' >/dev/null
   ufw allow "$APP_PORT/tcp" comment 'Temp/Hum portal' >/dev/null
   if ufw --force enable >/dev/null 2>&1; then
     info "ufw enabled: SSH (${SSH_PORTS% }), MQTT ($MQTT_PORT), portal ($APP_PORT); everything else blocked"
+    [[ -n ${ALLOWED_BEFORE// /} ]] && info "rules that already existed were kept: $ALLOWED_BEFORE"
+    for entry in $OTHER; do
+      port=${entry%%/*}
+      ufw status | awk '/ALLOW/ {print $1}' | grep -qE "^$port(/tcp)?$" && continue
+      warn "port $port (${entry#*/}) accepts network connections but is now blocked by the firewall."
+      info "  If other machines must reach it: sudo ufw allow $port/tcp"
+    done
   else
     warn "could not enable ufw; the ports are not firewalled"
   fi
