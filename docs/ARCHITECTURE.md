@@ -1,7 +1,18 @@
 # Temperature & Humidity Monitoring Portal: Architecture (Task 1)
 
-Status: Task 1 of the project. This document covers the recommended stack, the initial database
-schema, the project structure, and the MQTT listener, which is implemented in `backend/`.
+Status: Tasks 1–2 are done.
+- Task 1: stack, database schema and the MQTT listener.
+- Task 2: the history API (section 4).
+
+Both are implemented in `backend/`.
+
+## Decisions
+
+| Question | Decision | Effect |
+|---|---|---|
+| Device MQTT base topic | Default `esp32rtu/<MAC>` on all devices | Server subscribes to `esp32rtu/#` (`MQTT_TOPICS`) |
+| Readings from devices in simulation mode | **Save them** | `STORE_SIMULATED=true`. Rows carry `simulated = true`, and the range query and export can exclude them (`include_simulated=false`) |
+| Data retention | **Keep forever** | No deletion job. Indexes are sized for multi-year data (migration 002); see "Growth" in section 3 |
 
 ---
 
@@ -11,7 +22,7 @@ schema, the project structure, and the MQTT listener, which is implemented in `b
 |------------------|----------------------------------------------------|-----|
 | MQTT broker      | **Mosquitto 2.x** (distro package)                 | Uses about 5 MB RAM and handles thousands of clients. Retained messages and Last Will are exactly what the firmware's `<base>/status` uses. Free, and needs very little administration. |
 | Backend          | **Python 3.11+, FastAPI, aiomqtt, asyncpg** in **one Uvicorn process** on port 8000 | One async process does all the server work: MQTT subscriber, time broadcaster, REST API, WebSocket push and static file serving. There is no separate worker or message queue to run. asyncpg is the fastest PostgreSQL driver for Python. Excel export uses `openpyxl` (write-only mode streams large files), which is mature on Python. |
-| Database         | **PostgreSQL 16** (plain, no extensions)           | The load is small: about 20,700 rows/day, 7.6 M/year, under 1 GB/year. `date_bin()` downsamples data for graphs, `timestamptz` handles time zones correctly, and BRIN indexes make time-range scans cheap. TimescaleDB can be added later without schema changes if the data grows by 100x. |
+| Database         | **PostgreSQL 16** (plain, no extensions)           | The load is small: about 20,700 rows/day, 7.6 M/year, about 1.3 GB/year including indexes (measured). `date_bin()` downsamples data for graphs, `timestamptz` handles time zones correctly, and BRIN indexes make time-range scans cheap. TimescaleDB can be added later without schema changes if the data grows by 100x. |
 | Live updates     | **WebSocket** (`/ws/live`) from the backend        | The 72 sensors send 7 messages per second; pushing them is cheaper than polling and gives instant updates. Browsers never connect to the broker directly, so broker credentials stay on the server. |
 | Frontend         | **Svelte 5 + Vite**, built to static files served by FastAPI; **uPlot** for charts | No Node.js runs on the server. Svelte produces small, fast bundles, which helps phones. uPlot (about 45 KB) draws 72 sparklines plus large 24 h charts without lag, where Chart.js and ECharts slow down at this point count. |
 | Reverse proxy    | **Caddy** (later, when a domain is available)      | Automatic HTTPS. Uvicorn serves port 8000 directly until then. |
@@ -86,7 +97,7 @@ sensors   (id, mac UNIQUE, device_id, name, location_id, mqtt_base_topic, ip,
     │ sensor_id
 readings  (sensor_id, ts, location_id, temperature, humidity,
            temperature_status, humidity_status, ts_from_device, received_at, rssi, simulated)
-           PK (sensor_id, ts) · BRIN (ts) · (location_id, ts)
+           PK (sensor_id, ts) INCLUDE (temperature, humidity) · (ts, sensor_id) · (location_id, ts)
 sensor_events (id, sensor_id, ts, event, detail)            -- online/offline history
 ```
 
@@ -96,11 +107,13 @@ Design decisions:
   is moved keeps correct history and exports for its old location.
 - **`locations.display_name` / `sort_order` and `sensors.name` / `enabled`** are admin-only fields.
   They let you tidy up the dashboard without reconfiguring devices in the field.
-- **Indexes match the three main queries:**
-  - 24 h detail graph of one sensor: primary key range scan on `(sensor_id, ts)`.
-  - Location sparklines: `(location_id, ts)`.
-  - Export of all sensors between two times: BRIN on `ts`. It is tiny because rows arrive in time
-    order.
+- **Indexes match the main queries.** Migration 002 replaced the initial BRIN index after
+  measuring one year of data:
+  - Graph of one sensor, any range: the primary key `(sensor_id, ts)`. It *includes*
+    temperature and humidity, so graph queries are answered from the index alone.
+  - Range table sorted by time: `(ts, sensor_id)`. A page comes straight from the index, without
+    sorting the whole range.
+  - Exports filtered by location: `(location_id, ts)`.
 - **Downsampling for sparklines** happens at query time, which is cheap at this size, for example:
   ```sql
   SELECT sensor_id, date_bin('15 minutes', ts, '2000-01-01') AS bucket,
@@ -112,12 +125,41 @@ Design decisions:
 - **Times** are stored as `timestamptz` (UTC) and shown and exported in `Asia/Manila` (PHT), the
   devices' zone.
 
-Planned refinements (not in 001): users and roles for the portal; an alert and acknowledgement log;
+**Growth (data is kept forever).** These figures were measured on one year of synthetic data for 72
+sensors (7.6 M rows) on PostgreSQL 16:
+- Storage is 1.3 GB/year (672 MB table plus 650 MB indexes), so about 13 GB after 10 years.
+- Every query the dashboard uses stays under 20 ms.
+- A 1-year graph of one sensor takes about 0.08 s.
+- A 1-year table of all sensors takes about 0.5 s, mostly the exact row count for the pager.
+
+At this rate no partitioning is needed for many years. The first thing to revisit, if ever, is
+monthly partitioning of `readings`.
+
+Planned refinements (not in 001/002): users and roles for the portal; an alert and acknowledgement log;
 optional limit history; and, if ever needed, monthly partitioning or TimescaleDB for long retention.
 
 ---
 
-## 4. Project structure
+## 4. History API (Task 2)
+
+Implemented in `backend/app/api/` (`routes.py` for the endpoints, `queries.py` for the shared SQL,
+which the xlsx export will reuse). Time parameters are ISO 8601. A time **without an offset is
+PHT**, as on the devices: `from=2026-12-07T08:00` means 08:00 PHT. Ranges are `from ≤ ts < to`. Values
+are rounded to 2 decimals.
+
+| Endpoint | Purpose | Response |
+|---|---|---|
+| `GET /api/locations` | Location list with sensor counts | `[{id, name, display_name, sort_order, sensor_count}]` |
+| `GET /api/sensors?location_id=` | Sensor metadata for search and the detail-view sensor switcher | `[{id, mac, device_id, display_name, location_id, location, limits…, connection_status, last_seen, last_recorded}]` |
+| `GET /api/sensors/{id}` | One sensor | same fields |
+| `GET /api/sensors/{id}/history?from&to&bucket=auto\|raw\|<s>` | Detail graphs (default: last 24 h) | Arrays ready for uPlot: `t` (Unix s), `temperature`, `humidity`, plus `limits` and `bucket_s`. Raw readings while the range has ≤ 1,500 points, otherwise averages per bucket (15 min … 1 day) with `t_min/t_max/h_min/h_max` for min–max bands |
+| `GET /api/locations/{id}/sparklines?hours=24&bucket_min=15` | Card sparklines for one location group | `{sensors: {sensor_id: {t, temperature, humidity}}}`. Live-only sensors are absent |
+| `GET /api/readings?from&to&location_id…&sensor_id…&include_simulated&sort&order&page&page_size` | Range-extraction table | `{total, pages, page, items: [{ts (PHT), sensor_name, mac, location, temperature, humidity, statuses, simulated}]}`. `sort` is one of `ts, temperature, humidity, location, sensor, temperature_status, humidity_status`; `page_size` ≤ 1000 |
+
+The live view also carries `location_id` (in `/api/live` and `/ws/live`), so the dashboard can request
+sparklines for a group when it scrolls into view.
+
+## 5. Project structure
 
 ```
 WebServer_TempHum/
@@ -132,10 +174,10 @@ WebServer_TempHum/
 │   │   ├── services/
 │   │   │   ├── ingest.py      SensorRegistry (upsert on change), RecordWriter (batched, retrying)
 │   │   │   └── live.py        In-memory latest state, grouping by location, WebSocket fan-out
-│   │   ├── api/               (next) history, sparklines, range query, xlsx export routes
+│   │   ├── api/               routes.py (history, sparklines, range table), queries.py (shared SQL)
 │   │   └── static/            temporary listener check page; later the built frontend
-│   ├── migrations/001_initial.sql
-│   ├── tests/test_payload.py
+│   ├── migrations/001_initial.sql, 002_history_indexes.sql
+│   ├── tests/test_payload.py, test_api.py (integration, needs TEST_DATABASE_URL)
 │   ├── tools/simulate_sensors.py   72-sensor load generator
 │   ├── requirements.txt / requirements-dev.txt / .env.example
 ├── frontend/                  (next) Svelte + Vite + uPlot dashboard
@@ -145,7 +187,7 @@ WebServer_TempHum/
 
 ---
 
-## 5. Dashboard layout proposal (to build in the next tasks)
+## 6. Dashboard layout proposal (to build in the next tasks)
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -177,21 +219,19 @@ limit lines, a sensor switcher (dropdown + prev/next), and a link to Data Export
 
 ---
 
-## 6. Running locally
+## 7. Running locally
 
 See the [README](../README.md#quick-start).
 
-## 7. Next steps
+## 8. Next steps
 
-1. **Task 2: History API.**
-   - `GET /api/sensors/{id}/history?from&to`
-   - `GET /api/locations/{id}/sparklines?hours=24`
-   - Range query with pagination and sorting.
+1. ~~Task 2: History API~~ (done, section 4).
 2. **Task 3: Frontend dashboard.** Svelte + uPlot, built as described in section 5.
 3. **Task 4: Range extraction page and xlsx export.** Uses `openpyxl` in write-only mode with
    formatted headers, PHT times and one sheet per location or a single combined sheet.
 4. **Task 5: Deployment on 172.104.42.220.**
    - Systemd units for the backend, plus Mosquitto users and ACLs.
    - Firewall: allow 1883 and 8000 only.
-   - Backups with nightly `pg_dump`.
+   - Backups with nightly `pg_dump`. This is essential because data is kept forever. Copy the dumps
+     off the server too.
    - Portal login.

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://temphum:temphum@localhost:5432/temphum"
 
     # MQTT broker (Mosquitto)
+    mqtt_enabled: bool = True
     mqtt_host: str = "localhost"
     mqtt_port: int = 1883
     mqtt_username: str | None = None

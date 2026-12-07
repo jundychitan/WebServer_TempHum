@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
+from app.api.routes import router as api_router
 from app.config import settings
 from app.db import create_pool, migrate
 from app.mqtt.listener import MqttListener
@@ -33,7 +34,7 @@ async def lifespan(app: FastAPI):
     await registry.load()
     live = LiveState(settings)
     live.seed(await pool.fetch(
-        "SELECT s.id, s.mac::text AS mac, s.device_id, s.name, host(s.ip) AS ip,"
+        "SELECT s.id, s.mac::text AS mac, s.device_id, s.name, host(s.ip) AS ip, s.location_id,"
         " s.read_interval_s, s.record_interval_min, s.simulated, s.connection_status, s.last_seen,"
         " s.temp_low, s.temp_high, s.hum_low, s.hum_high,"
         " coalesce(l.display_name, l.name, 'Unassigned') AS location"
@@ -45,9 +46,10 @@ async def lifespan(app: FastAPI):
     app.state.pool, app.state.live, app.state.writer, app.state.listener = pool, live, writer, listener
     tasks = [
         asyncio.create_task(writer.run(), name="record-writer"),
-        asyncio.create_task(listener.run(), name="mqtt-listener"),
         asyncio.create_task(periodic(registry.flush_last_seen, 60, "flush_last_seen"), name="last-seen"),
     ]
+    if settings.mqtt_enabled:
+        tasks.append(asyncio.create_task(listener.run(), name="mqtt-listener"))
     try:
         yield
     finally:
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Temperature & Humidity Monitoring", lifespan=lifespan)
+app.include_router(api_router)
 
 
 @app.get("/api/health")

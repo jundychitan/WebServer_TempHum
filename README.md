@@ -16,7 +16,8 @@ rationale, schema and roadmap.
 | Database schema (`backend/migrations/001_initial.sql`) | done, applied automatically at startup |
 | MQTT listener: live state, conditional recording, online/offline, time sync broadcast | done |
 | `GET /api/health`, `GET /api/live`, `WS /ws/live`, temporary check page at `/` | done |
-| History / sparkline / range API, dashboard UI, xlsx export, deployment | next tasks |
+| History API: sensor graphs (auto-downsampled), location sparklines, sortable/paged range table | done, see [API](docs/ARCHITECTURE.md#4-history-api-task-2) |
+| Dashboard UI, xlsx export, deployment | next tasks |
 
 ## Quick start
 
@@ -44,11 +45,19 @@ Open `http://<server>:8000/` to see the sensors arrive, grouped by location.
 python tools/simulate_sensors.py --host localhost --sensors 72 --interval 10 --record-min 5
 ```
 
-### Unit tests
+### Tests
 
 ```bash
 pip install -r requirements-dev.txt && pytest
 ```
+
+The API integration tests need an empty, throwaway PostgreSQL database. **They wipe it.**
+
+```bash
+TEST_DATABASE_URL=postgresql://temphum:temphum@localhost:5432/temphum_test pytest
+```
+
+Data is kept forever (about 1.3 GB/year for 72 sensors), so schedule a nightly `pg_dump` backup.
 
 ## Device configuration
 

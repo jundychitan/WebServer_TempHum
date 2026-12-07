@@ -105,7 +105,7 @@ class MqttListener:
             sensor_id = self.registry.cached_id(p.mac)
 
         # 2) Live display: every reading
-        self.live.update_reading(p, sensor_id, received_at)
+        self.live.update_reading(p, sensor_id, received_at, self.registry.location_id_cached(p.location))
 
         # A retained status may have arrived before we knew this topic's MAC
         if base in self._pending_status:

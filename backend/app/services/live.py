@@ -30,7 +30,7 @@ class LiveState:
             mac = r["mac"].upper()
             self._sensors[mac] = {
                 "mac": mac, "sensor_id": r["id"], "device_id": r["device_id"], "name": r["name"],
-                "location": r["location"], "ip": r["ip"], "interval_s": r["read_interval_s"],
+                "location": r["location"], "location_id": r["location_id"], "ip": r["ip"], "interval_s": r["read_interval_s"],
                 "record_interval_min": r["record_interval_min"], "simulated": r["simulated"],
                 "connection": r["connection_status"],
                 "received_at": r["last_seen"].isoformat(),
@@ -40,12 +40,14 @@ class LiveState:
                 "temperature_status": None, "humidity_status": None,
             }
 
-    def update_reading(self, p: DevicePayload, sensor_id: int | None, received_at: datetime) -> dict[str, Any]:
+    def update_reading(self, p: DevicePayload, sensor_id: int | None, received_at: datetime,
+                       location_id: int | None = None) -> dict[str, Any]:
         snap = self._sensors.setdefault(p.mac, {"mac": p.mac, "connection": None})
         snap.update(
             sensor_id=sensor_id,
             device_id=p.device_id,
             location=p.location,
+            location_id=location_id,
             ip=p.ip,
             time=p.time.isoformat() if p.time else None,
             received_at=received_at.isoformat(),
