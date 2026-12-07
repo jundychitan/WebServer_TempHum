@@ -126,3 +126,112 @@ def readings_query(f: RangeFilter, sort: str = "ts", desc: bool = False,
 def readings_count_query(f: RangeFilter) -> tuple[str, list]:
     where, args = f.where()
     return f"SELECT count(*) FROM readings r WHERE {where}", args
+
+
+# ---- averaged rows (table/export with an interval) ------------------------------
+# Intervals offered for averaged tables and exports, in seconds
+EXPORT_INTERVALS = (300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400)
+
+# Sortable columns of averaged rows (status columns do not exist there)
+BUCKET_SORT_COLUMNS = {
+    "ts": "b.ts",
+    "temperature": "b.temperature",
+    "humidity": "b.humidity",
+    "location": "location",
+    "sensor": "sensor_name",
+}
+
+_ALARM = "('LOW', 'HIGH')"
+
+
+def _bucket_inner(f: RangeFilter) -> tuple[str, list]:
+    where, args = f.where()
+    args = [*args, None]           # placeholder for the bucket size, set by the caller
+    b = len(args)
+    sql = f"""
+        SELECT date_bin(${b} * interval '1 second', r.ts, '{BUCKET_ORIGIN}') AS ts,
+               r.sensor_id, r.location_id,
+               avg(r.temperature)::real AS temperature,
+               min(r.temperature) AS temperature_min, max(r.temperature) AS temperature_max,
+               avg(r.humidity)::real AS humidity,
+               min(r.humidity) AS humidity_min, max(r.humidity) AS humidity_max,
+               count(*) AS readings,
+               count(*) FILTER (WHERE r.temperature_status IN {_ALARM}
+                                   OR r.humidity_status IN {_ALARM}) AS alarm_readings,
+               count(*) FILTER (WHERE r.temperature_status = 'SENSOR_ERROR') AS error_readings,
+               bool_or(r.simulated) AS simulated
+        FROM readings r WHERE {where}
+        GROUP BY 1, 2, 3
+    """
+    return sql, args
+
+
+def bucketed_readings_query(f: RangeFilter, bucket_s: int, sort: str = "ts", desc: bool = False,
+                            limit: int | None = None, offset: int = 0) -> tuple[str, list]:
+    """Averages per sensor and interval (aligned to PHT midnight), with min/max."""
+    inner, args = _bucket_inner(f)
+    args[-1] = bucket_s
+    d = "DESC" if desc else "ASC"
+    order_by = f"{BUCKET_SORT_COLUMNS[sort]} {d} NULLS LAST, b.ts {d}, b.sensor_id {d}"
+    sql = f"""
+        SELECT b.*, upper(s.mac::text) AS mac, s.device_id,
+               coalesce(s.name, s.device_id) AS sensor_name,
+               coalesce(l.display_name, l.name, 'Unassigned') AS location
+        FROM ({inner}) b
+        JOIN sensors s ON s.id = b.sensor_id
+        LEFT JOIN locations l ON l.id = b.location_id
+        ORDER BY {order_by}
+    """
+    if limit is not None:
+        args = [*args, limit, offset]
+        sql += f" LIMIT ${len(args) - 1} OFFSET ${len(args)}"
+    return sql, args
+
+
+def bucketed_count_query(f: RangeFilter, bucket_s: int) -> tuple[str, list]:
+    inner, args = _bucket_inner(f)
+    args[-1] = bucket_s
+    return f"SELECT count(*) FROM ({inner}) b", args
+
+
+# ---- per-sensor summary over a range ---------------------------------------------
+def summary_query(f: RangeFilter) -> tuple[str, list]:
+    where, args = f.where()
+    sql = f"""
+        SELECT r.sensor_id, upper(s.mac::text) AS mac, s.device_id,
+               coalesce(s.name, s.device_id) AS sensor_name,
+               coalesce(l.display_name, l.name, 'Unassigned') AS location,
+               count(*) AS readings, min(r.ts) AS first_ts, max(r.ts) AS last_ts,
+               min(r.temperature) AS temperature_min, avg(r.temperature)::real AS temperature_avg,
+               max(r.temperature) AS temperature_max,
+               min(r.humidity) AS humidity_min, avg(r.humidity)::real AS humidity_avg,
+               max(r.humidity) AS humidity_max,
+               count(*) FILTER (WHERE r.temperature_status = 'LOW')  AS temperature_low_count,
+               count(*) FILTER (WHERE r.temperature_status = 'HIGH') AS temperature_high_count,
+               count(*) FILTER (WHERE r.humidity_status = 'LOW')     AS humidity_low_count,
+               count(*) FILTER (WHERE r.humidity_status = 'HIGH')    AS humidity_high_count,
+               count(*) FILTER (WHERE r.temperature_status = 'SENSOR_ERROR') AS error_count,
+               bool_or(r.simulated) AS simulated,
+               s.temp_low, s.temp_high, s.hum_low, s.hum_high
+        FROM readings r
+        JOIN sensors s ON s.id = r.sensor_id
+        LEFT JOIN locations l ON l.id = s.location_id
+        WHERE {where}
+        GROUP BY r.sensor_id, s.id, l.id
+        ORDER BY lower(coalesce(l.display_name, l.name, 'Unassigned')), lower(coalesce(s.name, s.device_id))
+    """
+    return sql, args
+
+
+# ---- several sensors on one time grid (comparison graphs) ---------------------------
+def compare_series_query(f: RangeFilter, bucket_s: int) -> tuple[str, list]:
+    where, args = f.where()
+    args = [*args, bucket_s]
+    sql = f"""
+        SELECT r.sensor_id,
+               extract(epoch FROM date_bin(${len(args)} * interval '1 second', r.ts, '{BUCKET_ORIGIN}'))::float8 AS t,
+               avg(r.temperature)::real AS temperature, avg(r.humidity)::real AS humidity
+        FROM readings r WHERE {where}
+        GROUP BY 1, 2 ORDER BY 2, 1
+    """
+    return sql, args

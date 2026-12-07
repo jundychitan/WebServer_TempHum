@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # Record writer: max rows kept in memory while the database is unavailable
     write_buffer_max: int = 50_000
 
+    # Largest Excel export, in rows (Excel's own limit is 1,048,576 per sheet)
+    export_max_rows: int = 1_000_000
+
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.local_tz)

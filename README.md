@@ -19,7 +19,7 @@ rationale, schema and roadmap.
 | History API: sensor graphs (auto-downsampled), location sparklines, sortable/paged range table | done, see [API](docs/ARCHITECTURE.md#4-history-api-task-2) |
 | Deployment: one-script install/update (Mosquitto, PostgreSQL, systemd, backups, firewall, portal login) | done, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Dashboard: sensors grouped by location, live cards with 24 h sparklines, alarm/error/offline filters, detail view with temperature and humidity charts (24 h / 7 d / 30 d), sensor switcher, data table, dark mode, mobile layout | done, see [Dashboard](docs/ARCHITECTURE.md#6-dashboard-task-3) |
-| Range extraction page and xlsx export | next task |
+| Data export page: date/time range (PHT) with quick ranges, sensor picker, every reading or 5 min … daily averages, sortable paged table, per-sensor summary, comparison graphs (up to 8 sensors), Excel download | done, see [Data export](docs/ARCHITECTURE.md#7-data-export-task-4) |
 
 ## Frontend development
 

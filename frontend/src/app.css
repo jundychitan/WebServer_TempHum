@@ -18,6 +18,11 @@
   --series-hum: #257de0;
   --series-temp: #f47230;
 
+  /* Comparison graphs: one colour per sensor, categorical slots in fixed order
+     (validated as adjacent line pairs, light and dark) */
+  --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600;
+  --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647;
+
   --good: #0aac23;
   --warning: #fbb315;
   --serious: #f18a59;
@@ -44,6 +49,9 @@
 
     --series-hum: #338ced;
     --series-temp: #e76624;
+
+    --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05;
+    --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263;
     --muted: #6f6f6f;
   }
 }
@@ -105,3 +113,18 @@ button, input, select {
 .btn:disabled { opacity: .45; cursor: default; }
 
 .num { font-variant-numeric: tabular-nums; }
+
+.btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.btn.primary:hover { opacity: .9; }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.tag {
+  font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 6px;
+  background: var(--surface-2); color: var(--ink-2);
+}

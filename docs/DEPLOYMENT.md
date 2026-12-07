@@ -89,7 +89,7 @@ sudo bash install.sh
 | Live log | `journalctl -u temphum -f` |
 | Health (no login needed) | `curl http://127.0.0.1:8000/api/health` |
 | Restart | `sudo systemctl restart temphum` |
-| Change a setting | edit `/etc/temphum/temphum.env`, then restart |
+| Change a setting | add it to `/etc/temphum/local.env` (e.g. `EXPORT_MAX_ROWS=500000`), then restart. `temphum.env` is rewritten by every install/update; `local.env` is kept and wins |
 | Backup now | `sudo /opt/temphum/app/deploy/backup.sh` |
 | List backups | `sudo ls -lh /var/backups/temphum` |
 | Restore a backup | `sudo -u postgres pg_restore --clean --if-exists -d temphum /var/backups/temphum/<file>.dump` |
@@ -121,7 +121,8 @@ sudo bash install.sh
 |---|---|
 | `/opt/temphum/app` | code (git checkout, owned by root, read-only for the service) |
 | `/opt/temphum/venv` | Python environment |
-| `/etc/temphum/temphum.env` | portal settings (`root:temphum 640`) |
+| `/etc/temphum/temphum.env` | portal settings, rewritten by `install.sh` (`root:temphum 640`) |
+| `/etc/temphum/local.env` | optional, your own overrides; never touched by `install.sh` |
 | `/etc/temphum/secrets` | generated passwords (`root 600`) |
 | `/etc/mosquitto/conf.d/temphum.conf`, `acl`, `passwd` | broker configuration |
 | `/etc/postgresql/*/main/conf.d/temphum.conf` | PostgreSQL memory settings |

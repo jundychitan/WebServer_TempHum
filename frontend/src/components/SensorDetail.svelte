@@ -6,8 +6,8 @@
   import { fetchHistory, fetchSensor } from '../lib/api.js';
   import { sensors, live, onReading } from '../lib/live.svelte.js';
   import { STATE_INFO, VALUE_STATUS, displayName, sensorState } from '../lib/status.js';
-  import { fmtAgo, fmtDateTime, fmtLimits, fmtValue } from '../lib/format.js';
-  import { sensorHref } from '../lib/router.svelte.js';
+  import { fmtAgo, fmtDateTime, fmtLimits, fmtValue, toPhtInput } from '../lib/format.js';
+  import { exportHref, sensorHref } from '../lib/router.svelte.js';
 
   /** @type {{ id: number }} */
   let { id } = $props();
@@ -190,6 +190,9 @@
       {#if span}{fmtDateTime(span.startS)} – {fmtDateTime(span.endS)} PHT{/if}
       {#if loading}· updating…{/if}
     </span>
+    {#if span}
+      <a class="btn link-btn" href={exportHref({ from: toPhtInput(new Date(span.startS * 1000)), to: toPhtInput(new Date(span.endS * 1000 + 60_000)), sensors: [id] })}>Export this range…</a>
+    {/if}
   </div>
 
   {#if histError}
@@ -280,6 +283,7 @@
   .rangebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
   .seg { display: inline-flex; gap: 4px; }
   .note { color: var(--ink-2); font-size: 13px; }
+  .link-btn { display: inline-flex; align-items: center; margin-left: auto; text-decoration: none; }
   .note.center { text-align: center; }
 
   .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 12px; }

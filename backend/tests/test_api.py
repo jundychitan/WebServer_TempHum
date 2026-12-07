@@ -157,3 +157,100 @@ def test_readings_table(client):
 ])
 def test_readings_validation(client, params):
     assert client.get("/api/readings", params=params).status_code == 422
+
+
+# ---- Task 4: averaged rows, summary, comparison, Excel --------------------------
+HOUR = NOW.replace(minute=0)
+HOURLY = {"from": iso(HOUR - timedelta(hours=12)), "to": iso(HOUR)}   # 12 whole hours
+DAY = {"from": iso(NOW - timedelta(hours=24)), "to": iso(NOW + timedelta(seconds=1))}
+
+
+def test_readings_hourly_averages(client):
+    r = client.get("/api/readings", params={**HOURLY, "interval": 3600, "page_size": 100}).json()
+    assert r["interval"] == 3600 and r["total"] == 24          # 12 hours x 2 sensors
+    assert all(i["readings"] == 12 for i in r["items"])
+    assert sum(i["error_readings"] for i in r["items"]) == 1  # the sensor error 1 h ago
+    s2 = [i for i in r["items"] if i["sensor_id"] == 2]
+    assert all(i["temperature"] == 35 and i["alarm_readings"] == 12 for i in s2)
+    s1 = [i for i in r["items"] if i["sensor_id"] == 1]
+    assert all(i["temperature_min"] <= i["temperature"] <= i["temperature_max"] for i in s1)
+    assert r["items"][0]["ts"].endswith(":00:00+08:00")
+
+    hot = client.get("/api/readings", params={**HOURLY, "interval": 3600, "sort": "temperature",
+                                              "order": "desc"}).json()
+    assert hot["items"][0]["temperature"] == 35
+
+
+@pytest.mark.parametrize("params", [
+    {"interval": 7},                                   # not an offered interval
+    {"interval": 3600, "sort": "temperature_status"},  # no status on averaged rows
+])
+def test_readings_interval_validation(client, params):
+    assert client.get("/api/readings", params={**HOURLY, **params}).status_code == 422
+
+
+def test_readings_summary(client):
+    r = client.get("/api/readings/summary", params=DAY).json()
+    assert r["readings"] == 289 + 288
+    by_id = {i["sensor_id"]: i for i in r["items"]}
+    assert set(by_id) == {1, 2}                         # live-only sensor 3 has no history
+    s1, s2 = by_id[1], by_id[2]
+    assert s1["readings"] == 289 and s1["error_count"] == 1
+    assert s1["temperature_min"] == 20.37 and s1["temperature_max"] == 29.37
+    assert s2["temperature_high_count"] == 288 and s2["simulated"] is True
+    assert s1["first_ts"].endswith("+08:00")
+
+
+def test_compare(client):
+    r = client.get("/api/compare", params=[*DAY.items(), ("sensor_id", 1), ("sensor_id", 2)]).json()
+    assert r["bucket_s"] == 300 and len(r["t"]) == 289
+    s1, s2 = r["sensors"]
+    assert s1["sensor_id"] == 1 and len(s1["temperature"]) == len(r["t"])
+    assert s2["temperature"][0] is None and s2["temperature"][-1] == 35   # sensor 2 starts 5 min later
+    assert client.get("/api/compare", params=DAY).status_code == 422
+    many = [*DAY.items(), *[("sensor_id", i) for i in range(1, 10)]]
+    assert client.get("/api/compare", params=many).status_code == 422
+
+
+def _workbook(resp):
+    import io
+
+    from openpyxl import load_workbook
+    return load_workbook(io.BytesIO(resp.content), read_only=True)
+
+
+def test_export_xlsx(client):
+    import glob
+    import tempfile
+
+    r = client.get("/api/export.xlsx", params={**DAY, "sort": "temperature", "order": "desc"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert 'filename="temphum_' in r.headers["content-disposition"]
+    wb = _workbook(r)
+    assert wb.sheetnames == ["Summary", "Readings"]
+    rows = list(wb["Readings"].iter_rows(values_only=True))
+    assert rows[0][0] == "Time (PHT)" and len(rows) == 1 + 289 + 288
+    assert isinstance(rows[1][0], datetime) and rows[1][4] == 35 and rows[1][5] == "High"
+    assert rows[1][0].replace(tzinfo=None) == rows[1][0]    # wall-clock PHT, no tz
+    summary = [row for row in wb["Summary"].iter_rows(values_only=True)]
+    assert summary[0][0] == "Temperature & Humidity Report"
+    assert any(row[0] == "Recorded readings" and row[1] == 577 for row in summary)
+    assert not glob.glob(f"{tempfile.gettempdir()}/temphum-export-*")   # temp file removed
+
+    hourly = _workbook(client.get("/api/export.xlsx", params={**HOURLY, "interval": 3600}))
+    rows = list(hourly["Readings"].iter_rows(values_only=True))
+    assert rows[0][0] == "Interval start (PHT)" and len(rows) == 1 + 24
+
+
+def test_export_limits(client, monkeypatch):
+    from app.api.export import export_lock
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "export_max_rows", 100)
+    r = client.get("/api/export.xlsx", params=DAY)
+    assert r.status_code == 413 and "577" in r.json()["detail"]
+    assert client.get("/api/export.xlsx", params={**HOURLY, "interval": 3600}).status_code == 200
+
+    monkeypatch.setattr(export_lock, "locked", lambda: True)
+    assert client.get("/api/export.xlsx", params=DAY).status_code == 429
