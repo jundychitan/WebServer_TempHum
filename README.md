@@ -6,7 +6,7 @@ is shown live, and readings flagged `"record": true` are saved to PostgreSQL for
 export.
 
 **Stack:** Mosquitto · Python FastAPI (MQTT listener, REST and WebSocket in one process) · PostgreSQL
-· Svelte + uPlot (frontend, coming next). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+· Svelte + uPlot (dashboard). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 rationale, schema and roadmap.
 
 ## Status
@@ -15,10 +15,23 @@ rationale, schema and roadmap.
 |------|-------|
 | Database schema (`backend/migrations/001_initial.sql`) | done, applied automatically at startup |
 | MQTT listener: live state, conditional recording, online/offline, time sync broadcast | done |
-| `GET /api/health`, `GET /api/live`, `WS /ws/live`, temporary check page at `/` | done |
+| `GET /api/health`, `GET /api/live`, `WS /ws/live` | done |
 | History API: sensor graphs (auto-downsampled), location sparklines, sortable/paged range table | done, see [API](docs/ARCHITECTURE.md#4-history-api-task-2) |
 | Deployment: one-script install/update (Mosquitto, PostgreSQL, systemd, backups, firewall, portal login) | done, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
-| Dashboard UI, xlsx export | next tasks |
+| Dashboard: sensors grouped by location, live cards with 24 h sparklines, alarm/error/offline filters, detail view with temperature and humidity charts (24 h / 7 d / 30 d), sensor switcher, data table, dark mode, mobile layout | done, see [Dashboard](docs/ARCHITECTURE.md#6-dashboard-task-3) |
+| Range extraction page and xlsx export | next task |
+
+## Frontend development
+
+The dashboard source is in `frontend/` (Svelte 5 + Vite + uPlot). The build output is committed to
+`backend/app/static/`, so the server needs no Node.js. After changing the frontend:
+
+```bash
+cd frontend && npm install && npm run check && npm run build
+```
+
+`npm run dev` serves the dashboard on port 5173 with `/api` and `/ws` proxied to the backend on
+port 8000.
 
 ## Deploy to a server
 

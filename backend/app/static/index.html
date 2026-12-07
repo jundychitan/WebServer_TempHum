@@ -1,99 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Temp &amp; Humidity – listener check</title>
-<style>
-  body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; color: #1f2933; background: #f5f7fa; }
-  h1 { font-size: 18px; margin: 0 0 4px; }
-  #conn { font-size: 12px; color: #52606d; margin-bottom: 16px; }
-  h2 { font-size: 15px; margin: 20px 0 6px; }
-  table { border-collapse: collapse; width: 100%; background: #fff; }
-  th, td { padding: 4px 8px; border-bottom: 1px solid #e4e7eb; text-align: left; white-space: nowrap; }
-  th { font-weight: 600; font-size: 12px; color: #52606d; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  .HIGH, .LOW { color: #b42318; font-weight: 600; }
-  .SENSOR_ERROR { color: #8a5a00; font-weight: 600; }
-  tr.stale td { color: #9aa5b1; }
-  .wrap { overflow-x: auto; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/png" href="/logo.png">
+  <title>Temperature &amp; Humidity Monitoring</title>
+  <script type="module" crossorigin src="/assets/index-D7gg7pB0.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-De-K2ESC.css">
 </head>
 <body>
-<h1>Temperature &amp; Humidity — MQTT listener check</h1>
-<div id="conn">Connecting…</div>
-<div id="groups"></div>
-<script>
-// Temporary page to verify the MQTT listener. The real dashboard replaces it.
-const sensors = new Map();   // mac -> latest sensor object
-const groupsEl = document.getElementById('groups');
-const connEl = document.getElementById('conn');
-let renderQueued = false;
-
-function cell(tr, text, cls) {
-  const td = document.createElement('td');
-  td.textContent = text ?? '—';
-  if (cls) td.className = cls;
-  tr.appendChild(td);
-}
-
-function render() {
-  renderQueued = false;
-  const byLoc = new Map();
-  for (const s of sensors.values()) {
-    const loc = s.location || 'Unassigned';
-    if (!byLoc.has(loc)) byLoc.set(loc, []);
-    byLoc.get(loc).push(s);
-  }
-  groupsEl.replaceChildren();
-  for (const loc of [...byLoc.keys()].sort((a, b) => a.localeCompare(b))) {
-    const h = document.createElement('h2');
-    h.textContent = `${loc} (${byLoc.get(loc).length})`;
-    const wrap = document.createElement('div'); wrap.className = 'wrap';
-    const table = document.createElement('table');
-    table.innerHTML = '<tr><th>Device</th><th>Temp (°C)</th><th>Humidity (%RH)</th>' +
-      '<th>Status</th><th>Connection</th><th>Last received</th><th>Record</th><th>IP</th></tr>';
-    for (const s of byLoc.get(loc).sort((a, b) => (a.device_id || a.mac).localeCompare(b.device_id || b.mac))) {
-      const tr = document.createElement('tr');
-      const stale = s.received_at && (Date.now() - Date.parse(s.received_at)) / 1000 >
-        Math.max((s.interval_s || 0) * 3, 60);
-      if (stale) tr.className = 'stale';
-      cell(tr, (s.device_id || s.mac) + (s.simulated ? ' (sim)' : ''));
-      cell(tr, s.temperature?.toFixed(2), 'num ' + (s.temperature_status || ''));
-      cell(tr, s.humidity?.toFixed(2), 'num ' + (s.humidity_status || ''));
-      cell(tr, [s.temperature_status, s.humidity_status].filter(Boolean).join(' / '));
-      cell(tr, stale ? 'stale' : s.connection);
-      cell(tr, s.received_at ? new Date(s.received_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) : null);
-      cell(tr, s.record ? 'saved' : 'live');
-      cell(tr, s.ip);
-      table.appendChild(tr);
-    }
-    wrap.appendChild(table);
-    groupsEl.append(h, wrap);
-  }
-}
-
-function queueRender() { if (!renderQueued) { renderQueued = true; setTimeout(render, 500); } }
-
-function connect() {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/live`);
-  ws.onopen = () => { connEl.textContent = 'Live (WebSocket connected)'; };
-  ws.onclose = () => { connEl.textContent = 'Disconnected – retrying…'; setTimeout(connect, 3000); };
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.type === 'snapshot') {
-      sensors.clear();
-      for (const g of msg.groups) for (const s of g.sensors) sensors.set(s.mac, s);
-    } else if (msg.type === 'reading') {
-      sensors.set(msg.sensor.mac, msg.sensor);
-    } else if (msg.type === 'status' && sensors.has(msg.mac)) {
-      sensors.get(msg.mac).connection = msg.connection;
-    }
-    queueRender();
-  };
-}
-connect();
-setInterval(queueRender, 15000);   // refresh "stale" marks
-</script>
+  <div id="app"></div>
 </body>
 </html>

@@ -1,8 +1,9 @@
 # Temperature & Humidity Monitoring Portal: Architecture (Task 1)
 
-Status: Tasks 1–2 are done.
+Status: Tasks 1–3 are done.
 - Task 1: stack, database schema and the MQTT listener.
 - Task 2: the history API (section 4).
+- Task 3: the dashboard (section 6).
 
 Both are implemented in `backend/`.
 
@@ -176,47 +177,62 @@ WebServer_TempHum/
 │   │   │   ├── ingest.py      SensorRegistry (upsert on change), RecordWriter (batched, retrying)
 │   │   │   └── live.py        In-memory latest state, grouping by location, WebSocket fan-out
 │   │   ├── api/               routes.py (history, sparklines, range table), queries.py (shared SQL)
-│   │   └── static/            temporary listener check page; later the built frontend
+│   │   ├── auth.py            HTTP Basic portal login (everything except /api/health)
+│   │   └── static/            built dashboard (output of frontend/, committed)
 │   ├── migrations/001_initial.sql, 002_history_indexes.sql
 │   ├── tests/test_payload.py, test_api.py (integration, needs TEST_DATABASE_URL)
 │   ├── tools/simulate_sensors.py   72-sensor load generator
 │   ├── requirements.txt / requirements-dev.txt / .env.example
-├── frontend/                  (next) Svelte + Vite + uPlot dashboard
+├── frontend/                  Svelte 5 + Vite + uPlot dashboard source
+│   └── src/
+│       ├── lib/               live.svelte.js (WebSocket store), router, api, format (PHT), status rules
+│       └── components/        Dashboard, LocationGroup, SensorCard, Sparkline, SensorDetail, TimeSeriesChart
 ├── deploy/mosquitto/          broker config + ACL
 └── docs/ARCHITECTURE.md
 ```
 
 ---
 
-## 6. Dashboard layout proposal (to build in the next tasks)
+## 6. Dashboard (Task 3)
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ DEC  Temp & Humidity     [🔍 search name/MAC/location]  [Location ▾] [Alarms only ☐] │
-│ 72 sensors · 69 online · 3 stale · 4 alarms                       Live ●   │
+│ DEC  Temperature & Humidity Monitoring                       ● Live  14:32 PHT │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ▼ Server Room 1  (9 · 1 alarm)                                                │
-│ ┌───────────────┐┌───────────────┐┌───────────────┐┌───────────────┐          │
-│ │A4CF12000000 ● ││ ...           ││               ││               │  cards:  │
-│ │ 24.3 °C  51 % ││               ││               ││               │  4–6/row │
-│ │ ~~sparkline~~ ││               ││               ││               │  desktop,│
-│ │ 16:30 · saved ││               ││               ││               │  1/row   │
-│ └───────────────┘└───────────────┘└───────────────┘└───────────────┘  mobile  │
-│ ▶ Server Room 2  (9)                       collapsed groups load nothing      │
-│ ▶ Warehouse A    (9 · 2 alarms)                                               │
+│ [Sensors 73] [● Normal 34] [● Alarms 38] [● Errors 0] [● Offline 1]          │
+│ [search name/MAC/location/IP] [All locations ▾] [All|Alarms|Errors|Offline]  │
+│ ▼ Cold Room  10 sensors  ● 4 alarms  ● 1 offline                             │
+│ ┌───────────────┐┌───────────────┐┌───────────────┐  cards: 5/row desktop,   │
+│ │A4CF12000004 ▲Alarm            │ │               │  1/row on phones          │
+│ │ 19.1 °C  36.3 %RH ▼Low        │ │               │                           │
+│ │ Last 24 h ~~temp~~ ~~hum~~    │ │               │                           │
+│ │ Updated 2 s ago   A4:CF:…     │ │               │                           │
+│ └───────────────┘└───────────────┘└───────────────┘                          │
+│ ▶ Laboratory (collapsed groups load nothing)                                 │
 └──────────────────────────────────────────────────────────────────────────────┘
-Click a card → detail view /sensor/:mac : separate 24 h Temperature and Humidity charts with
-limit lines, a sensor switcher (dropdown + prev/next), and a link to Data Export pre-filtered.
 ```
 
-- **Live values** come from the WebSocket. **Sparklines** load per location only when the group is
-  expanded or scrolled into view (IntersectionObserver), with one query per location of
-  15-minute buckets (96 points per sensor).
-- Sensors with `record == false` show live values only and the label "live only". They have no
-  sparkline or history.
-- **Search and filter** by name, MAC or location, an "alarms only" toggle, and alarm groups sorted
-  first. With 72 sensors in collapsible groups, virtualization isn't needed yet. The list is built so
-  it can be added if the sensor count grows into the hundreds.
+- **Live values** come from `/ws/live`. Updates are batched per animation frame, so 72 sensors
+  reporting every few seconds do not cause layout work per message.
+- **Sparklines** (temperature and humidity, last 24 h, 15-minute buckets) load per location only
+  when the group is on screen (IntersectionObserver), and refresh every 5 minutes. Off-screen groups
+  also skip rendering (`content-visibility: auto`).
+- **Sensor state** shown on each card, in priority order: offline (retained `status` is `offline`)
+  > stale (no reading for 3 read intervals, at least 60 s) > error (`SENSOR_ERROR`) > alarm
+  (value outside limits) > OK. Every state has an icon and a text label, not only a colour.
+- Sensors with `record == false` show live values and the note "Live only: no saved readings".
+  They have no sparkline or history.
+- **Groups and cards keep a stable alphabetical order**, so live updates never make them jump.
+  Alarms are found with the Alarms filter and the counts in each group header instead. Collapsed
+  groups are remembered per browser.
+- **Detail view** (`#/sensor/<id>`): metadata, live values with their limits, separate temperature
+  and humidity charts with dashed, labelled limit lines and a min–max band when data is bucketed,
+  a synced crosshair and tooltip, 24 h / 7 days / 30 days, and a paged data table. Prev/Next and a
+  dropdown grouped by location switch sensors. The charts refetch every 5 minutes and shortly after
+  each newly recorded reading.
+- **Colours:** humidity is blue and temperature orange everywhere, in light and dark mode (dark
+  mode follows the device setting). One quantity per chart, no dual axes.
+- **Times** are shown in PHT (Asia/Manila) whatever the browser's time zone.
 
 ---
 
@@ -227,11 +243,11 @@ See the [README](../README.md#quick-start).
 ## 8. Next steps
 
 1. ~~Task 2: History API~~ (done, section 4).
-2. **Task 3: Frontend dashboard.** Svelte + uPlot, built as described in section 5.
+2. ~~Task 3: Frontend dashboard~~ (done, section 6).
 3. **Task 4: Range extraction page and xlsx export.** Uses `openpyxl` in write-only mode with
    formatted headers, PHT times and one sheet per location or a single combined sheet.
 4. ~~Task 5: Deployment~~ (done early, see [DEPLOYMENT.md](DEPLOYMENT.md)).
    - `deploy/install.sh` installs and updates everything.
-   - The portal is protected with a password (HTTP Basic auth, `app/auth.py`). A proper login page
-     comes with the dashboard.
+   - The portal is protected with a password (HTTP Basic auth, `app/auth.py`). The browser asks
+     for it once and reuses it for the API and the live WebSocket.
    - HTTPS will follow once a hostname is chosen.

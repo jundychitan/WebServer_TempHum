@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router as api_router
 from app.auth import BasicAuthMiddleware
@@ -120,7 +120,19 @@ async def ws_live(ws: WebSocket):
         live.unsubscribe(q)
 
 
-@app.get("/", include_in_schema=False)
-async def index():
-    # Temporary listener check page; replaced by the dashboard in the next task.
-    return FileResponse(STATIC_DIR / "index.html")
+class _DashboardFiles(StaticFiles):
+    """The built dashboard (frontend/ -> app/static). Hashed files under
+    /assets/ never change, so browsers may cache them for a year; index.html
+    is always revalidated so a new release shows up on the next reload."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path.startswith("assets/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+# Mounted last: API and WebSocket routes above take precedence
+app.mount("/", _DashboardFiles(directory=STATIC_DIR, html=True), name="dashboard")
