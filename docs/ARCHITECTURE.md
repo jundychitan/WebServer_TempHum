@@ -1,0 +1,197 @@
+# Temperature & Humidity Monitoring Portal: Architecture (Task 1)
+
+Status: Task 1 of the project. This document covers the recommended stack, the initial database
+schema, the project structure, and the MQTT listener, which is implemented in `backend/`.
+
+---
+
+## 1. Recommended technical stack
+
+| Layer            | Choice                                             | Why |
+|------------------|----------------------------------------------------|-----|
+| MQTT broker      | **Mosquitto 2.x** (distro package)                 | Uses about 5 MB RAM and handles thousands of clients. Retained messages and Last Will are exactly what the firmware's `<base>/status` uses. Free, and needs very little administration. |
+| Backend          | **Python 3.11+, FastAPI, aiomqtt, asyncpg** in **one Uvicorn process** on port 8000 | One async process does all the server work: MQTT subscriber, time broadcaster, REST API, WebSocket push and static file serving. There is no separate worker or message queue to run. asyncpg is the fastest PostgreSQL driver for Python. Excel export uses `openpyxl` (write-only mode streams large files), which is mature on Python. |
+| Database         | **PostgreSQL 16** (plain, no extensions)           | The load is small: about 20,700 rows/day, 7.6 M/year, under 1 GB/year. `date_bin()` downsamples data for graphs, `timestamptz` handles time zones correctly, and BRIN indexes make time-range scans cheap. TimescaleDB can be added later without schema changes if the data grows by 100x. |
+| Live updates     | **WebSocket** (`/ws/live`) from the backend        | The 72 sensors send 7 messages per second; pushing them is cheaper than polling and gives instant updates. Browsers never connect to the broker directly, so broker credentials stay on the server. |
+| Frontend         | **Svelte 5 + Vite**, built to static files served by FastAPI; **uPlot** for charts | No Node.js runs on the server. Svelte produces small, fast bundles, which helps phones. uPlot (about 45 KB) draws 72 sparklines plus large 24 h charts without lag, where Chart.js and ECharts slow down at this point count. |
+| Reverse proxy    | **Caddy** (later, when a domain is available)      | Automatic HTTPS. Uvicorn serves port 8000 directly until then. |
+
+**Footprint.** The whole stack runs on the existing 1–2 GB Linode (`172.104.42.220`). Expected use:
+about 80 MB for the backend, about 150 MB for PostgreSQL and about 5 MB for Mosquitto. No paid
+services are needed.
+
+**Alternatives considered.**
+- **SQLite.** Cheaper still, but it handles concurrent reads during exports less well, and its
+  time-bucketing is weaker.
+- **InfluxDB.** A better fit only at much higher write rates. It adds a second query language and
+  more RAM.
+- **Node-RED or Grafana.** Fast to prototype, but they cannot meet the custom grouping, export and UX
+  requirements cleanly.
+
+---
+
+## 2. Data flow
+
+```
+ ESP32 RTU ──MQTT──▶ Mosquitto ──▶ backend (FastAPI process)
+   <base>/data   (every read interval, ~10 s)     ├─ MqttListener ─┬─▶ LiveState (memory) ──▶ WebSocket ─▶ browsers
+   <base>/status (retained online/offline + LWT)  │                └─▶ RecordWriter (only record==true) ─▶ PostgreSQL
+   ◀── server_data/timeSync (every 30 s) ─────────┘   REST API (history, export) ◀──────────────────────── PostgreSQL
+```
+
+Rules implemented by the listener (`backend/app/mqtt/listener.py`):
+
+1. **Every** `<base>/data` message updates the in-memory live state and is pushed to WebSocket
+   clients, whatever its `record` flag.
+2. **Only `record == true`** messages are saved to `readings`. Live-only readings never reach the
+   database, so the 10 s stream costs no disk.
+3. **Sensor identity is `mac`**, as the firmware recommends. `ip`, `location`, limits and intervals
+   are the device's latest values. The sensor row is updated only when one of these changes, not
+   every 10 s.
+4. **Reading timestamp.** The device `time` is used when present and within 5 minutes of the server
+   clock. The firmware takes recorded readings exactly on the minute, so all sensors line up on the
+   same timestamps, which makes multi-sensor graphs and exports clean. When `time` is `null` (clock
+   not synced yet), the server receive time is used and `ts_from_device = false`.
+5. **Time sync.** The server publishes `{"time": "2026-12-07T16:30:00+08:00"}` to
+   `server_data/timeSync` every 30 s, not retained. **Without this the devices never set their
+   clocks**, so the listener must stay running. Messages are not retained so that a device
+   connecting later never syncs to a stale time.
+6. **Online/offline.** The retained `<base>/status` message (including the broker's Last Will
+   `offline`) updates `sensors.connection_status` and logs to `sensor_events`. The UI also marks a
+   sensor *stale* when no data arrived for `max(3 × interval_s, 60 s)`. This catches a device that
+   is connected but whose sensor or loop has stopped.
+7. **`SENSOR_ERROR`** readings are saved with `NULL` values, so failures show up as gaps in the
+   history rather than disappearing. **Simulated** readings (`"simulated": true`) are saved with a
+   flag so they can be filtered out. Set `STORE_SIMULATED=false` to skip them.
+8. **Resilience.** Recorded rows go through a bounded in-memory queue (50,000 rows, about 3.5 days
+   for 72 sensors) and are written in batches. A database outage delays writes instead of losing
+   them. MQTT reconnects with backoff. One bad payload is logged and skipped. Duplicate deliveries
+   are ignored by the `(sensor_id, ts)` primary key.
+
+---
+
+## 3. Database schema
+
+The full DDL is in [`backend/migrations/001_initial.sql`](../backend/migrations/001_initial.sql). It
+is applied automatically at startup by a small migration runner (`schema_migrations` table).
+
+```
+locations (id, name UNIQUE, display_name, sort_order, created_at)
+    ▲
+    │ location_id
+sensors   (id, mac UNIQUE, device_id, name, location_id, mqtt_base_topic, ip,
+           temp_low, temp_high, hum_low, hum_high, read_interval_s, record_interval_min,
+           simulated, enabled, connection_status, status_changed_at, first_seen, last_seen)
+    ▲
+    │ sensor_id
+readings  (sensor_id, ts, location_id, temperature, humidity,
+           temperature_status, humidity_status, ts_from_device, received_at, rssi, simulated)
+           PK (sensor_id, ts) · BRIN (ts) · (location_id, ts)
+sensor_events (id, sensor_id, ts, event, detail)            -- online/offline history
+```
+
+Design decisions:
+
+- **`readings.location_id` is a snapshot** of the location at the time of the reading. A sensor that
+  is moved keeps correct history and exports for its old location.
+- **`locations.display_name` / `sort_order` and `sensors.name` / `enabled`** are admin-only fields.
+  They let you tidy up the dashboard without reconfiguring devices in the field.
+- **Indexes match the three main queries:**
+  - 24 h detail graph of one sensor: primary key range scan on `(sensor_id, ts)`.
+  - Location sparklines: `(location_id, ts)`.
+  - Export of all sensors between two times: BRIN on `ts`. It is tiny because rows arrive in time
+    order.
+- **Downsampling for sparklines** happens at query time, which is cheap at this size, for example:
+  ```sql
+  SELECT sensor_id, date_bin('15 minutes', ts, '2000-01-01') AS bucket,
+         avg(temperature) AS t, avg(humidity) AS h
+  FROM readings
+  WHERE location_id = $1 AND ts >= now() - interval '24 hours'
+  GROUP BY 1, 2 ORDER BY 1, 2;
+  ```
+- **Times** are stored as `timestamptz` (UTC) and shown and exported in `Asia/Manila` (PHT), the
+  devices' zone.
+
+Planned refinements (not in 001): users and roles for the portal; an alert and acknowledgement log;
+optional limit history; and, if ever needed, monthly partitioning or TimescaleDB for long retention.
+
+---
+
+## 4. Project structure
+
+```
+WebServer_TempHum/
+├── backend/
+│   ├── app/
+│   │   ├── main.py            FastAPI app, lifespan (DB, listener, writer), /api/health, /api/live, /ws/live
+│   │   ├── config.py          Settings from env / .env
+│   │   ├── db.py              asyncpg pool + migration runner
+│   │   ├── mqtt/
+│   │   │   ├── payload.py     Payload validation (pydantic), timestamp policy, staleness
+│   │   │   └── listener.py    Subscribe, dispatch data/status, time broadcast, reconnect
+│   │   ├── services/
+│   │   │   ├── ingest.py      SensorRegistry (upsert on change), RecordWriter (batched, retrying)
+│   │   │   └── live.py        In-memory latest state, grouping by location, WebSocket fan-out
+│   │   ├── api/               (next) history, sparklines, range query, xlsx export routes
+│   │   └── static/            temporary listener check page; later the built frontend
+│   ├── migrations/001_initial.sql
+│   ├── tests/test_payload.py
+│   ├── tools/simulate_sensors.py   72-sensor load generator
+│   ├── requirements.txt / requirements-dev.txt / .env.example
+├── frontend/                  (next) Svelte + Vite + uPlot dashboard
+├── deploy/mosquitto/          broker config + ACL
+└── docs/ARCHITECTURE.md
+```
+
+---
+
+## 5. Dashboard layout proposal (to build in the next tasks)
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ DEC  Temp & Humidity     [🔍 search name/MAC/location]  [Location ▾] [Alarms only ☐] │
+│ 72 sensors · 69 online · 3 stale · 4 alarms                       Live ●   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ▼ Server Room 1  (9 · 1 alarm)                                                │
+│ ┌───────────────┐┌───────────────┐┌───────────────┐┌───────────────┐          │
+│ │A4CF12000000 ● ││ ...           ││               ││               │  cards:  │
+│ │ 24.3 °C  51 % ││               ││               ││               │  4–6/row │
+│ │ ~~sparkline~~ ││               ││               ││               │  desktop,│
+│ │ 16:30 · saved ││               ││               ││               │  1/row   │
+│ └───────────────┘└───────────────┘└───────────────┘└───────────────┘  mobile  │
+│ ▶ Server Room 2  (9)                       collapsed groups load nothing      │
+│ ▶ Warehouse A    (9 · 2 alarms)                                               │
+└──────────────────────────────────────────────────────────────────────────────┘
+Click a card → detail view /sensor/:mac : separate 24 h Temperature and Humidity charts with
+limit lines, a sensor switcher (dropdown + prev/next), and a link to Data Export pre-filtered.
+```
+
+- **Live values** come from the WebSocket. **Sparklines** load per location only when the group is
+  expanded or scrolled into view (IntersectionObserver), with one query per location of
+  15-minute buckets (96 points per sensor).
+- Sensors with `record == false` show live values only and the label "live only". They have no
+  sparkline or history.
+- **Search and filter** by name, MAC or location, an "alarms only" toggle, and alarm groups sorted
+  first. With 72 sensors in collapsible groups, virtualization isn't needed yet. The list is built so
+  it can be added if the sensor count grows into the hundreds.
+
+---
+
+## 6. Running locally
+
+See the [README](../README.md#quick-start).
+
+## 7. Next steps
+
+1. **Task 2: History API.**
+   - `GET /api/sensors/{id}/history?from&to`
+   - `GET /api/locations/{id}/sparklines?hours=24`
+   - Range query with pagination and sorting.
+2. **Task 3: Frontend dashboard.** Svelte + uPlot, built as described in section 5.
+3. **Task 4: Range extraction page and xlsx export.** Uses `openpyxl` in write-only mode with
+   formatted headers, PHT times and one sheet per location or a single combined sheet.
+4. **Task 5: Deployment on 172.104.42.220.**
+   - Systemd units for the backend, plus Mosquitto users and ACLs.
+   - Firewall: allow 1883 and 8000 only.
+   - Backups with nightly `pg_dump`.
+   - Portal login.

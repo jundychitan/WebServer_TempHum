@@ -1,0 +1,11 @@
+# /etc/mosquitto/acl
+# Portal backend: read all device topics, publish the time broadcast
+user temphum-server
+topic read esp32rtu/#
+topic write server_data/timeSync
+
+# Transmitters (one shared account; use one per device if you prefer):
+# publish their own data/status, read the time broadcast
+user esp32rtu
+topic write esp32rtu/#
+topic read server_data/timeSync

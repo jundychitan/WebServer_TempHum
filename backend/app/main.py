@@ -1,0 +1,118 @@
+"""FastAPI application: starts the MQTT listener and serves the live API.
+
+Run:  uvicorn app.main:app --host 0.0.0.0 --port 8000   (from backend/)
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+
+from app.config import settings
+from app.db import create_pool, migrate
+from app.mqtt.listener import MqttListener
+from app.services.ingest import RecordWriter, SensorRegistry, periodic
+from app.services.live import LiveState
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("temphum")
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    pool = await create_pool(settings.database_url)
+    await migrate(pool)
+
+    registry = SensorRegistry(pool)
+    await registry.load()
+    live = LiveState(settings)
+    live.seed(await pool.fetch(
+        "SELECT s.id, s.mac::text AS mac, s.device_id, s.name, host(s.ip) AS ip,"
+        " s.read_interval_s, s.record_interval_min, s.simulated, s.connection_status, s.last_seen,"
+        " s.temp_low, s.temp_high, s.hum_low, s.hum_high,"
+        " coalesce(l.display_name, l.name, 'Unassigned') AS location"
+        " FROM sensors s LEFT JOIN locations l ON l.id = s.location_id WHERE s.enabled"
+    ))
+    writer = RecordWriter(pool, settings.write_buffer_max)
+    listener = MqttListener(settings, registry, writer, live)
+
+    app.state.pool, app.state.live, app.state.writer, app.state.listener = pool, live, writer, listener
+    tasks = [
+        asyncio.create_task(writer.run(), name="record-writer"),
+        asyncio.create_task(listener.run(), name="mqtt-listener"),
+        asyncio.create_task(periodic(registry.flush_last_seen, 60, "flush_last_seen"), name="last-seen"),
+    ]
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await registry.flush_last_seen()
+        except Exception:
+            log.exception("Final last_seen flush failed")
+        if writer.pending:
+            log.warning("%d recorded readings not yet written at shutdown", writer.pending)
+        await pool.close()
+
+
+app = FastAPI(title="Temperature & Humidity Monitoring", lifespan=lifespan)
+
+
+@app.get("/api/health")
+async def health():
+    db_ok = True
+    try:
+        await app.state.pool.fetchval("SELECT 1")
+    except Exception:
+        db_ok = False
+    listener, writer = app.state.listener, app.state.writer
+    return {
+        "mqtt_connected": listener.connected,
+        "db_ok": db_ok,
+        "messages": listener.messages,
+        "invalid_messages": listener.invalid,
+        "readings_written": writer.written,
+        "readings_pending": writer.pending,
+        "readings_dropped": writer.dropped,
+        "sensors_live": len(app.state.live.snapshot()),
+    }
+
+
+@app.get("/api/live")
+async def live_grouped():
+    """Latest reading of every sensor, grouped by location."""
+    return app.state.live.grouped()
+
+
+@app.websocket("/ws/live")
+async def ws_live(ws: WebSocket):
+    """Sends {"type": "snapshot"} first, then one message per reading/status change."""
+    await ws.accept()
+    live: LiveState = app.state.live
+    q = live.subscribe()
+    try:
+        await ws.send_json({"type": "snapshot", "groups": live.grouped()})
+        while True:
+            msg = await q.get()
+            if msg is None:          # dropped as a slow consumer
+                await ws.close(code=1013)
+                return
+            await ws.send_json(msg)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        live.unsubscribe(q)
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    # Temporary listener check page; replaced by the dashboard in the next task.
+    return FileResponse(STATIC_DIR / "index.html")
