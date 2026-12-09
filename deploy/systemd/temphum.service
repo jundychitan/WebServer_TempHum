@@ -11,7 +11,7 @@ EnvironmentFile=/etc/temphum/temphum.env
 # Your own settings; never touched by install.sh and read last, so they win
 EnvironmentFile=-/etc/temphum/local.env
 Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-ExecStart=/opt/temphum/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${APP_PORT} --no-access-log
+ExecStart=/opt/temphum/venv/bin/uvicorn app.main:app --host ${APP_HOST} --port ${APP_PORT} --no-access-log
 Restart=always
 RestartSec=5
 # Hardening: the service only needs the network and read access to its code

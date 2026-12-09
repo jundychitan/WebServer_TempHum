@@ -105,15 +105,63 @@ sudo bash install.sh
     scp root@172.104.42.220:/var/backups/temphum/*.dump .
     ```
 
+## HTTPS (free certificate)
+
+The portal can be served at `https://<host name>/` with a free Let's Encrypt certificate that
+renews itself. Let's Encrypt only issues certificates for host names, not bare IP addresses:
+
+| Host name | Cost | Example |
+|---|---|---|
+| sslip.io (built from the IP, nothing to register) | free | `172-104-42-220.sslip.io` |
+| DuckDNS (free sign-up at duckdns.org, point it at the server IP) | free | `dec-monitor.duckdns.org` |
+| your own domain (an A record pointing at the server IP) | ~$10/year | `monitor.example.com` |
+
+**Before you start:**
+- Ports **80 and 443** must be free or used by Apache: `sudo ss -ltnp '( sport = :80 or sport = :443 )'`.
+- They must be open to the internet. Check ufw, and the Linode Cloud Firewall if you use one.
+
+**Turn it on:**
+
+```bash
+sudo DOMAIN=172-104-42-220.sslip.io bash install.sh
+```
+
+Add `LE_EMAIL=you@example.com` to get Let's Encrypt's expiry warnings by e-mail (optional).
+
+**What the installer does:**
+- Installs Apache (or uses the one already running) and certbot.
+- Adds its own site, `/etc/apache2/sites-available/temphum.conf`, which only answers for this host
+  name. Other Apache sites on the server are not changed.
+- Checks the Apache configuration before every graceful reload. If the check fails, it disables the
+  portal site again.
+- Gets the certificate. It is then renewed automatically by `certbot.timer`.
+- Redirects `http://<host>/` to HTTPS.
+- Makes the app listen on `127.0.0.1:8000` only. Port 8000 is closed to the network, so the
+  password always travels encrypted.
+- If the firewall is managed, opens 80/443 instead of 8000.
+
+**Later runs:** `DOMAIN` is remembered, so plain `sudo bash install.sh` updates keep HTTPS.
+
+**Changes:**
+- Change the host name: run again with the new `DOMAIN=...`.
+- Turn HTTPS off: `sudo DOMAIN=none bash install.sh`.
+
+**The devices are not affected.** They keep using MQTT on port 1883, which is still unencrypted.
+
+**Check the certificate:**
+
+```bash
+sudo certbot certificates
+```
+
 ## Security notes
 
 - **Logins:** the portal login, MQTT and SSH are all password or key protected, and PostgreSQL is
   not reachable from outside.
 - **Device permissions:** devices may only publish their own readings and read the time broadcast.
   They cannot send a fake time to the other devices.
-- **No encryption yet:** there is no domain or SSL, so portal and MQTT passwords cross the network
-  unencrypted. Before production, add HTTPS. A free hostname such as `172-104-42-220.sslip.io` with
-  Caddy works without buying a domain.
+- **Encryption:** without HTTPS, portal and MQTT passwords cross the network unencrypted. Turn on
+  HTTPS (section above; free). MQTT from the devices stays unencrypted either way.
 
 ## Files on the server
 
@@ -124,6 +172,9 @@ sudo bash install.sh
 | `/etc/temphum/temphum.env` | portal settings, rewritten by `install.sh` (`root:temphum 640`) |
 | `/etc/temphum/local.env` | optional, your own overrides; never touched by `install.sh` |
 | `/etc/temphum/secrets` | generated passwords (`root 600`) |
+| `/etc/temphum/install.conf` | remembered installer choices (`ENABLE_FIREWALL`, `DOMAIN`, `LE_EMAIL`) |
+| `/etc/apache2/sites-available/temphum.conf` | HTTPS site (with `DOMAIN` only) |
+| `/etc/letsencrypt/live/<host>/` | certificate (with `DOMAIN` only) |
 | `/etc/mosquitto/conf.d/temphum.conf`, `acl`, `passwd` | broker configuration |
 | `/etc/postgresql/*/main/conf.d/temphum.conf` | PostgreSQL memory settings |
 | `/var/backups/temphum` | nightly dumps |
@@ -131,7 +182,7 @@ sudo bash install.sh
 
 ## If the server also runs other software
 
-The firewall step blocks every incoming port except SSH, 1883 and 8000. The installer lists any
+The firewall step blocks every incoming port except SSH, 1883 and 8000 (80 and 443 instead of 8000 with HTTPS). The installer lists any
 other service that listens on the network, and the command to keep it reachable, for example:
 
 ```

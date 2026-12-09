@@ -293,5 +293,7 @@ See the [README](../README.md#quick-start).
    - `deploy/install.sh` installs and updates everything.
    - The portal is protected with a password (HTTP Basic auth, `app/auth.py`). The browser asks
      for it once and reuses it for the API and the live WebSocket.
-   - HTTPS will follow once a hostname is chosen.
-5. Later: HTTPS (Caddy with a hostname) and off-server backup copies.
+   - HTTPS: `DOMAIN=<host> install.sh` puts Apache with a free Let's Encrypt certificate in front of
+     the app, which then listens on localhost only. Apache rather than Caddy, because servers like
+     the test server already run Apache on port 80.
+5. Later: off-server backup copies.
