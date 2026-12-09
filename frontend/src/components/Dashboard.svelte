@@ -2,7 +2,7 @@
   // Main panel: summary figures, one filter row, sensors grouped by location.
   import LocationGroup from './LocationGroup.svelte';
   import { sensors, live } from '../lib/live.svelte.js';
-  import { displayName, sensorState } from '../lib/status.js';
+  import { compareText, displayName, sensorState } from '../lib/status.js';
 
   const FILTERS = [
     { id: 'all', label: 'All' },
@@ -37,7 +37,7 @@
   });
 
   const locations = $derived([...new Set(all.map((s) => s.location || 'Unassigned'))]
-    .sort((a, b) => a.localeCompare(b)));
+    .sort(compareText));
 
   function matches(s) {
     if (locFilter && (s.location || 'Unassigned') !== locFilter) return false;
@@ -61,11 +61,11 @@
       byLoc.get(loc).push(s);
     }
     return [...byLoc.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => compareText(a, b))
       .map(([name, list]) => ({
         name,
         locationId: list.find((s) => s.location_id != null)?.location_id ?? null,
-        sensors: list.sort((a, b) => displayName(a).localeCompare(displayName(b))),
+        sensors: list.sort((a, b) => compareText(displayName(a), displayName(b))),
       }));
   });
 

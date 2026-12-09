@@ -59,7 +59,7 @@ Rules implemented by the listener (`backend/app/mqtt/listener.py`):
    clients, whatever its `record` flag.
 2. **Only `record == true`** messages are saved to `readings`. Live-only readings never reach the
    database, so the 10 s stream costs no disk.
-3. **Sensor identity is `mac`**, as the firmware recommends. `ip`, `location`, limits and intervals
+3. **Sensor identity is `mac`**, as the firmware recommends. `name`, `ip`, `location`, limits and intervals
    are the device's latest values. The sensor row is updated only when one of these changes, not
    every 10 s.
 4. **Reading timestamp.** The device `time` is used when present and within 5 minutes of the server
@@ -108,7 +108,11 @@ Design decisions:
 
 - **`readings.location_id` is a snapshot** of the location at the time of the reading. A sensor that
   is moved keeps correct history and exports for its old location.
-- **`locations.display_name` / `sort_order` and `sensors.name` / `enabled`** are admin-only fields.
+- **`sensors.name` is the sensor name set on the device** (Program Settings, `"name"` in the
+  payload, firmware from 2026-12-09; migration 003). It is updated whenever the device changes it.
+  When it is empty, or the firmware is older, the portal shows `device_id` instead. Names are labels
+  only: history stays with the MAC, and the Excel export and tables always show the current name.
+- **`locations.display_name` / `sort_order` and `sensors.enabled`** are admin-only fields.
   They let you tidy up the dashboard without reconfiguring devices in the field.
 - **Indexes match the main queries.** Migration 002 replaced the initial BRIN index after
   measuring one year of data:

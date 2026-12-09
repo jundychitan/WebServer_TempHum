@@ -46,6 +46,7 @@ class LiveState:
         snap.update(
             sensor_id=sensor_id,
             device_id=p.device_id,
+            name=p.name,
             location=p.location,
             location_id=location_id,
             ip=p.ip,

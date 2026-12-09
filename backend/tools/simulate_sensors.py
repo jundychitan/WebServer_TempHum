@@ -32,6 +32,9 @@ async def sensor(i: int, args) -> None:
     dev = mac.replace(":", "")
     base = f"esp32rtu/{dev}"
     location = LOCATIONS[i % len(LOCATIONS)]
+    # Sensor name as set on the device's Program Settings page; every 10th is
+    # left blank, like a device that was never named (the portal shows its ID)
+    name = "" if i % 10 == 9 else f"{location} {i // len(LOCATIONS) + 1}"
     phase = random.random() * 2 * math.pi
     last_record_slot = None
     will = aiomqtt.Will(f"{base}/status", "offline", retain=True)
@@ -48,7 +51,8 @@ async def sensor(i: int, args) -> None:
             record = slot != last_record_slot
             last_record_slot = slot
             msg = {
-                "mac": mac, "device": dev, "ip": f"192.168.1.{100 + i % 150}", "location": location,
+                "mac": mac, "device": dev, "ip": f"192.168.1.{100 + i % 150}",
+                "name": name, "location": location,
                 "time": now.replace(microsecond=0).isoformat(), "simulated": True,
                 "temperature": temp, "humidity": hum,
                 "temperature_status": status(temp, 18, 30), "humidity_status": status(hum, 40, 70),

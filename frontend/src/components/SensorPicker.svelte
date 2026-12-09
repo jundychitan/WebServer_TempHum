@@ -1,6 +1,8 @@
 <script>
   // Choose sensors for the export page, grouped by location. A location's box
   // ticks all of its sensors. Nothing ticked means "all sensors".
+  import { compareText } from '../lib/status.js';
+
   /** @type {{ sensors: any[], selected: number[] }} */
   let { sensors, selected = $bindable([]) } = $props();
 
@@ -18,7 +20,8 @@
       if (!m.has(loc)) m.set(loc, []);
       m.get(loc).push(s);
     }
-    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
+    for (const list of m.values()) list.sort((a, b) => compareText(a.display_name, b.display_name));
+    return [...m.entries()].sort(([a], [b]) => compareText(a, b));
   });
 
   const summary = $derived.by(() => {

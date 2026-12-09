@@ -39,3 +39,7 @@ export function sensorState(sensor, now = Date.now()) {
 export function displayName(sensor) {
   return sensor.name || sensor.device_id || sensor.mac;
 }
+
+/** Text order for names: case-insensitive, numbers in natural order ("Room 2" before "Room 10") */
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+export const compareText = (a, b) => collator.compare(a ?? '', b ?? '');

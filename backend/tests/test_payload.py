@@ -10,7 +10,7 @@ PHT = ZoneInfo("Asia/Manila")
 # Example payload from the esp32_rtu README
 SAMPLE = b"""{
   "mac": "A4:CF:12:34:56:78", "device": "A4CF12345678", "ip": "192.168.1.50",
-  "location": "Server room 2", "time": "2026-12-06T16:30:00+08:00",
+  "name": "Freezer 1", "location": "Server room 2", "time": "2026-12-06T16:30:00+08:00",
   "temperature": 24.31, "humidity": 51.20,
   "temperature_status": "OK", "humidity_status": "HIGH",
   "limits": {"temperature": {"low": 10, "high": 35}, "humidity": {"low": 20, "high": 50}},
@@ -22,6 +22,7 @@ def test_parses_firmware_sample():
     p = parse_payload(SAMPLE, PHT)
     assert p.mac == "A4:CF:12:34:56:78"
     assert p.device_id == "A4CF12345678"
+    assert p.name == "Freezer 1"
     assert p.location == "Server room 2"
     assert p.time == datetime(2026, 12, 6, 8, 30, tzinfo=timezone.utc)
     assert p.temperature == 24.31 and p.humidity == 51.2
@@ -37,6 +38,7 @@ def test_sensor_error_and_unsynced_clock():
                       b'"record":false,"simulated":true,"ip":null}', PHT)
     assert p.mac == "A4:CF:12:34:56:78"          # normalised
     assert p.location == UNASSIGNED_LOCATION
+    assert p.name is None                         # older firmware: no "name" field
     assert p.time is None and p.temperature is None and p.ip is None
     assert p.simulated and not p.record
 
@@ -71,3 +73,10 @@ def test_stale():
     assert not is_stale(now - timedelta(seconds=25), 10, now, 3, 60)
     assert is_stale(now - timedelta(seconds=61), 10, now, 3, 60)
     assert not is_stale(now - timedelta(seconds=250), 100, now, 3, 60)
+
+
+@pytest.mark.parametrize("raw_name, expected", [('""', None), ('"   "', None), ("null", None),
+                                                 ('"  Freezer 1 "', "Freezer 1")])
+def test_sensor_name(raw_name, expected):
+    p = parse_payload(f'{{"mac":"A4:CF:12:34:56:78","name":{raw_name}}}'.encode(), PHT)
+    assert p.name == expected

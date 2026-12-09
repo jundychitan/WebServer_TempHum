@@ -19,7 +19,7 @@
    aria-label="{displayName(sensor)}, {STATE_INFO[state].label}">
   <div class="top">
     <div class="name">
-      <strong>{displayName(sensor)}</strong>
+      <strong title={sensor.name ? `${sensor.name} (${sensor.device_id ?? sensor.mac})` : undefined}>{displayName(sensor)}</strong>
       {#if sensor.simulated}<span class="tag" title="Device is in simulation mode">sim</span>{/if}
     </div>
     <StatusBadge info={STATE_INFO[state]} compact />

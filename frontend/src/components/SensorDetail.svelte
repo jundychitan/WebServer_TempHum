@@ -5,7 +5,7 @@
   import StatusBadge from './StatusBadge.svelte';
   import { fetchHistory, fetchSensor } from '../lib/api.js';
   import { sensors, live, onReading } from '../lib/live.svelte.js';
-  import { STATE_INFO, VALUE_STATUS, displayName, sensorState } from '../lib/status.js';
+  import { STATE_INFO, VALUE_STATUS, compareText, displayName, sensorState } from '../lib/status.js';
   import { fmtAgo, fmtDateTime, fmtLimits, fmtValue, toPhtInput } from '../lib/format.js';
   import { exportHref, sensorHref } from '../lib/router.svelte.js';
 
@@ -38,7 +38,7 @@
   // Switcher: every known sensor, by location then name
   const ordered = $derived([...sensors.values()]
     .filter((x) => x.sensor_id != null)
-    .sort((a, b) => (a.location || '').localeCompare(b.location || '') || displayName(a).localeCompare(displayName(b))));
+    .sort((a, b) => compareText(a.location, b.location) || compareText(displayName(a), displayName(b))));
   const pos = $derived(ordered.findIndex((x) => x.sensor_id === id));
   const prev = $derived(pos > 0 ? ordered[pos - 1] : null);
   const next = $derived(pos >= 0 && pos < ordered.length - 1 ? ordered[pos + 1] : null);
@@ -151,6 +151,7 @@
       <div class="sub">
         <span>{s.location || 'Unassigned'}</span>
         <span class="mono">{s.mac}</span>
+        {#if !s.name}<span class="unnamed" title="Set a sensor name on the device's Program Settings page">No sensor name set on the device</span>{/if}
         {#if s.ip}<span>IP {s.ip}</span>{/if}
         {#if s.interval_s}<span>Reads every {s.interval_s} s</span>{/if}
         {#if s.record_interval_min}<span>Saves every {s.record_interval_min} min</span>{/if}
@@ -269,6 +270,7 @@
   h1 { margin: 0; font-size: 20px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
   .tag { font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--ink-2); }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; color: var(--ink-2); font-size: 13px; }
+  .unnamed { font-style: italic; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 
   .tiles { display: flex; gap: 12px; flex-wrap: wrap; }

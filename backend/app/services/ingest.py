@@ -34,7 +34,7 @@ def _meta(p: DevicePayload, base_topic: str, location_id: int) -> tuple:
     return (
         p.device_id, base_topic, location_id, p.ip,
         lim.temperature.low, lim.temperature.high, lim.humidity.low, lim.humidity.high,
-        p.interval_s, p.record_interval_min, p.simulated,
+        p.interval_s, p.record_interval_min, p.simulated, p.name,
     )
 
 
@@ -84,9 +84,9 @@ class SensorRegistry:
                 """
                 INSERT INTO sensors (mac, device_id, mqtt_base_topic, location_id, ip,
                                      temp_low, temp_high, hum_low, hum_high,
-                                     read_interval_s, record_interval_min, simulated,
+                                     read_interval_s, record_interval_min, simulated, name,
                                      connection_status, status_changed_at, first_seen, last_seen)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'online', $13, $13, $13)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'online', $14, $14, $14)
                 ON CONFLICT (mac) DO UPDATE SET
                     device_id = EXCLUDED.device_id, mqtt_base_topic = EXCLUDED.mqtt_base_topic,
                     location_id = EXCLUDED.location_id, ip = EXCLUDED.ip,
@@ -94,13 +94,14 @@ class SensorRegistry:
                     hum_low = EXCLUDED.hum_low, hum_high = EXCLUDED.hum_high,
                     read_interval_s = EXCLUDED.read_interval_s,
                     record_interval_min = EXCLUDED.record_interval_min,
-                    simulated = EXCLUDED.simulated, last_seen = EXCLUDED.last_seen
+                    simulated = EXCLUDED.simulated, name = EXCLUDED.name,
+                    last_seen = EXCLUDED.last_seen
                 RETURNING id
                 """,
                 p.mac, *meta, now,
             )
             self._sensors[p.mac] = _SensorCache(sensor_id, meta, now)
-            log.info("Sensor %s (%s) registered/updated, location %r", p.mac, sensor_id, p.location)
+            log.info("Sensor %s (%s) registered/updated, name %r, location %r", p.mac, sensor_id, p.name, p.location)
             return sensor_id
 
     def cached_id(self, mac: str) -> int | None:

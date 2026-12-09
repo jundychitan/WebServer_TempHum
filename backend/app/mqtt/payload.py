@@ -3,6 +3,7 @@
 Contract (esp32_rtu/telemetry.cpp + esp32_rtu.ino), published to <base>/data:
 
     {"mac": "A4:CF:12:34:56:78", "device": "A4CF12345678", "ip": "192.168.1.50",
+     "name": "Freezer 1" (firmware 2026-12-09+; "" when not set),
      "location": "Server room 2", "time": "2026-12-06T16:30:00+08:00" | null,
      "simulated": true (only when simulating),
      "temperature": 24.31 | null, "humidity": 51.20 | null,
@@ -43,6 +44,7 @@ class DevicePayload(BaseModel):
     mac: str
     device: str | None = None
     ip: str | None = None
+    name: str | None = None              # friendly sensor name; None when not set
     location: str = UNASSIGNED_LOCATION
     time: datetime | None = None
     simulated: bool = False
@@ -64,6 +66,15 @@ class DevicePayload(BaseModel):
         if not _MAC_RE.match(hexdigits):
             raise ValueError(f"invalid MAC address: {v!r}")
         return ":".join(hexdigits[i : i + 2] for i in range(0, 12, 2))
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_name(cls, v: object) -> str | None:
+        """Sensor name from Program Settings (max 32 characters on the device).
+        Empty or missing (older firmware) means no name: the portal shows the
+        device ID instead."""
+        s = str(v).strip() if v is not None else ""
+        return s[:64] or None
 
     @field_validator("location", mode="before")
     @classmethod

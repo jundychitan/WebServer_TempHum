@@ -3,6 +3,7 @@
   // the browser: there are at most a few hundred rows).
   import { fmtDateTime, fmtInt, fmtValue } from '../lib/format.js';
   import { sensorHref } from '../lib/router.svelte.js';
+  import { compareText } from '../lib/status.js';
 
   /** @type {{ data: any, loading?: boolean }} */
   let { data, loading = false } = $props();
@@ -27,7 +28,7 @@
       if (x === y) return 0;
       if (x === null || x === undefined) return 1;           // missing values last
       if (y === null || y === undefined) return -1;
-      const c = typeof x === 'string' ? x.localeCompare(y) : x - y;
+      const c = typeof x === 'string' ? compareText(x, y) : x - y;
       return desc ? -c : c;
     });
     return items;
