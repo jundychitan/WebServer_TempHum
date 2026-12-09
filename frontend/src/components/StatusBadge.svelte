@@ -1,5 +1,6 @@
 <script>
-  // Status = icon + label + tone colour (never colour alone). Text stays in ink.
+  // Status = icon + label + tone colour (never colour alone): a tinted,
+  // bordered badge as in the reference UI.
   /** @type {{ info: { label: string, icon: string, tone: string }, compact?: boolean }} */
   let { info, compact = false } = $props();
 </script>
@@ -10,21 +11,16 @@
 
 <style>
   .badge {
-    display: inline-flex; align-items: center; gap: 5px;
-    height: 22px; padding: 0 8px 0 4px;
-    border-radius: 11px;
-    background: var(--surface-2);
-    font-size: 12px; font-weight: 600; color: var(--ink);
-    white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 22px; padding: 0 7px 0 5px;
+    border-radius: 5px; border: 1px solid;
+    font-size: 11.5px; font-weight: 700;
+    white-space: nowrap; line-height: 1;
   }
-  .compact { height: 20px; font-size: 11.5px; }
-  .icon {
-    display: inline-grid; place-items: center;
-    width: 16px; height: 16px; border-radius: 50%;
-    font-size: 10px; line-height: 1; color: #fff;
-  }
-  .tone-good .icon { background: var(--good); }
-  .tone-critical .icon { background: var(--critical); }
-  .tone-warning .icon { background: var(--warning); color: #0b0b0b; }
-  .tone-muted .icon { background: var(--muted); }
+  .compact { height: 20px; font-size: 11px; }
+  .icon { font-size: 10px; width: 11px; text-align: center; }
+  .tone-good { background: var(--good-bg); color: var(--good-fg); border-color: var(--good-line); }
+  .tone-critical { background: var(--crit-bg); color: var(--crit-fg); border-color: var(--crit-line); }
+  .tone-warning { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-line); }
+  .tone-muted { background: var(--off-bg); color: var(--off-fg); border-color: var(--off-line); }
 </style>

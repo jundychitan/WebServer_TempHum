@@ -48,7 +48,7 @@
 {/snippet}
 
 <div class="panel wrap" class:loading>
-  <table class="num">
+  <table class="num data">
     <thead>
       <tr class="groups">
         <th colspan="3"></th>
@@ -112,7 +112,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--grid); white-space: nowrap; }
   .numeric { text-align: right; }
-  th { background: var(--surface); color: var(--ink-2); font-weight: 600; font-size: 12px; }
+
   .groups th { border-bottom: 0; padding-bottom: 0; }
   .group { text-align: center; color: var(--ink); border-bottom: 1px solid var(--grid) !important; }
   .start { border-left: 1px solid var(--grid); }

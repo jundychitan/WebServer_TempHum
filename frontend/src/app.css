@@ -4,16 +4,27 @@
    for state and always shown with an icon and a label. */
 :root {
   color-scheme: light;
-  --page: #f9f9f9;
+  /* Slate surfaces, blue accent and a dark sidebar, adapted from the
+     reference monitoring UI (thg-monitoring-working/index.html) */
+  --page: #f5f7fa;
   --surface: #ffffff;
-  --surface-2: #f3f3f3;
-  --ink: #191919;
-  --ink-2: #666666;
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --border: rgba(11, 11, 11, 0.10);
-  --hover: rgba(11, 11, 11, 0.04);
-  --focus: #257de0;
+  --surface-2: #f8fafc;
+  --ink: #172033;
+  --ink-2: #64748b;
+  --grid: #edf2f7;
+  --axis: #cbd5e1;
+  --border: #e2e8f0;
+  --hover: #f1f5f9;
+  --accent: #2563eb;
+  --accent-ink: #ffffff;
+  --focus: #2563eb;
+
+  --sidebar: #101827;
+  --sidebar-2: #1b2436;
+  --sidebar-line: #273244;
+  --sidebar-ink: #cbd5e1;
+  --sidebar-muted: #94a3b8;
+  --thumb: linear-gradient(135deg, #334155, #0f172a);
 
   --series-hum: #257de0;
   --series-temp: #f47230;
@@ -23,36 +34,50 @@
   --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600;
   --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647;
 
-  --good: #0aac23;
-  --warning: #fbb315;
+  /* Status: solid colour for dots and icons, tint + text + line for badges */
+  --good: #0aac23;     --good-bg: #f0fdf4;  --good-fg: #15803d;  --good-line: #bbf7d0;
+  --warning: #f2a600;  --warn-bg: #fffbeb;  --warn-fg: #b45309;  --warn-line: #fde68a;
+  --critical: #dc3c3d; --crit-bg: #fef2f2;  --crit-fg: #b91c1c;  --crit-line: #fecaca;
+  --muted: #94a3b8;    --off-bg: #f8fafc;   --off-fg: #64748b;   --off-line: #e2e8f0;
   --serious: #f18a59;
-  --critical: #dc3c3d;
-  --muted: #9c9c9c;
 
   --radius: 10px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --page: #0b0b0b;
-    --surface: #191919;
-    --surface-2: #222222;
-    --ink: #efefef;
-    --ink-2: #9c9c9c;
-    --grid: #303030;
-    --axis: #474747;
-    --border: rgba(255, 255, 255, 0.10);
-    --hover: rgba(255, 255, 255, 0.05);
-    --focus: #338ced;
+    --page: #0b1120;
+    --surface: #111827;
+    --surface-2: #172033;
+    --ink: #e5e7eb;
+    --ink-2: #94a3b8;
+    --grid: #1f2937;
+    --axis: #374151;
+    --border: #243044;
+    --hover: #1a2335;
+    --accent: #3b82f6;
+    --focus: #60a5fa;
+
+    --sidebar: #0a0f1a;
+    --sidebar-2: #162033;
+    --sidebar-line: #1e293b;
+    --thumb: linear-gradient(135deg, #1e293b, #020617);
 
     --series-hum: #338ced;
     --series-temp: #e76624;
 
     --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05;
     --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263;
-    --muted: #6f6f6f;
+
+    --good-bg: #052e16;  --good-fg: #4ade80;  --good-line: #14532d;
+    --warn-bg: #2b1d05;  --warn-fg: #fbbf24;  --warn-line: #713f12;
+    --crit-bg: #2a0f12;  --crit-fg: #f87171;  --crit-line: #7f1d1d;
+    --muted: #64748b;    --off-bg: #172033;   --off-fg: #94a3b8;   --off-line: #334155;
+    --shadow: none;
   }
 }
 
@@ -91,7 +116,7 @@ button, input, select {
   height: 34px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
 }
 
@@ -106,22 +131,38 @@ button, input, select {
 }
 .btn:hover { background: var(--hover); }
 .btn[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--surface);
-  border-color: var(--ink);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 .btn:disabled { opacity: .45; cursor: default; }
 
 .num { font-variant-numeric: tabular-nums; }
 
-.btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.dark { background: var(--sidebar); color: #fff; border-color: var(--sidebar); }
 .btn.primary:hover { opacity: .9; }
 
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
   padding: 14px 16px;
+}
+
+.mono { font-family: var(--mono); }
+
+/* Small uppercase labels and table headers, as in the reference UI */
+.eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+table.data th {
+  background: var(--surface-2); color: var(--ink-2);
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
 }
 
 .tag {

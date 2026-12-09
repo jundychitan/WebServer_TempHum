@@ -3,8 +3,9 @@
   // Sparklines (one request per location) load only when the group is open and
   // on screen, and refresh every 5 minutes while it stays visible.
   import SensorCard from './SensorCard.svelte';
+  import StatusBadge from './StatusBadge.svelte';
   import { fetchSparklines } from '../lib/api.js';
-  import { sensorState } from '../lib/status.js';
+  import { STATE_INFO, sensorState } from '../lib/status.js';
   import { live } from '../lib/live.svelte.js';
 
   /** @type {{ name: string, locationId: number|null, sensors: any[], open: boolean, ontoggle: () => void }} */
@@ -67,9 +68,9 @@
       <span class="title">{name}</span>
       <span class="meta">
         {sensors.length} sensor{sensors.length === 1 ? '' : 's'}
-        {#if counts.alarm}<span class="pill critical">{counts.alarm} alarm{counts.alarm === 1 ? '' : 's'}</span>{/if}
-        {#if counts.error}<span class="pill warning">{counts.error} error{counts.error === 1 ? '' : 's'}</span>{/if}
-        {#if counts.down}<span class="pill muted">{counts.down} offline / no data</span>{/if}
+        {#if counts.alarm}<StatusBadge compact info={{ ...STATE_INFO.alarm, label: `${counts.alarm} alarm${counts.alarm === 1 ? '' : 's'}` }} />{/if}
+        {#if counts.error}<StatusBadge compact info={{ ...STATE_INFO.error, label: `${counts.error} error${counts.error === 1 ? '' : 's'}` }} />{/if}
+        {#if counts.down}<StatusBadge compact info={{ ...STATE_INFO.offline, label: `${counts.down} offline / no data` }} />{/if}
       </span>
     </button>
   </h2>
@@ -95,14 +96,8 @@
   .head:hover .title { text-decoration: underline; text-underline-offset: 3px; }
   .chev { display: inline-block; width: 12px; font-size: 18px; line-height: 1; color: var(--ink-2); transition: transform .15s; }
   .chev.open { transform: rotate(90deg); }
-  .title { font-size: 16px; font-weight: 650; }
+  .title { font-size: 16px; font-weight: 700; }
   .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); font-weight: 400; }
-  .pill { padding: 1px 8px; border-radius: 10px; background: var(--surface-2); color: var(--ink); font-weight: 600; font-size: 12px; }
-  .pill::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
-  .pill.critical::before { background: var(--critical); }
-  .pill.warning::before { background: var(--warning); }
-  .pill.muted::before { background: var(--muted); }
-
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

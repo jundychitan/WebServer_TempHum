@@ -35,7 +35,7 @@
 </script>
 
 <div class="panel wrap" class:loading>
-  <table class="num">
+  <table class="num data">
     <thead>
       <tr>
         {#each cols as [key, label, sortable, numeric] (key)}
@@ -95,7 +95,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 6px 12px; text-align: left; border-bottom: 1px solid var(--grid); white-space: nowrap; }
   .numeric { text-align: right; }
-  th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); font-weight: 600; font-size: 12px; }
+  th { position: sticky; top: 0; }
   tbody tr:hover { background: var(--hover); }
   .sort {
     display: inline-flex; align-items: center; gap: 4px;

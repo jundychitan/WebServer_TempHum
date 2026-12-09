@@ -7,7 +7,7 @@
   import { sensors, live, onReading } from '../lib/live.svelte.js';
   import { STATE_INFO, VALUE_STATUS, compareText, displayName, sensorState } from '../lib/status.js';
   import { fmtAgo, fmtDateTime, fmtLimits, fmtValue, toPhtInput } from '../lib/format.js';
-  import { exportHref, sensorHref } from '../lib/router.svelte.js';
+  import { exportHref, locationHref, sensorHref } from '../lib/router.svelte.js';
 
   /** @type {{ id: number }} */
   let { id } = $props();
@@ -119,13 +119,15 @@
   function go(e) { location.hash = sensorHref(e.currentTarget.value); }
 </script>
 
-<nav class="crumbs">
-  <a href="#/">← All sensors</a>
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="#/locations">Locations</a> ›
+  {#if s}<a href={locationHref(s.location || 'Unassigned')}>{s.location || 'Unassigned'}</a> ›{/if}
+  <span>{s ? displayName(s) : `Sensor ${id}`}</span>
 </nav>
 
 <div class="switcher">
   <a class="btn nav" href={prev ? sensorHref(prev.sensor_id) : undefined} aria-disabled={!prev}
-     title={prev ? `Previous: ${displayName(prev)}` : ''} aria-label="Previous sensor">‹<span class="wide"> Previous</span></a>
+     title={prev ? `Previous: ${displayName(prev)}` : ''} aria-label="Previous sensor">‹<span class="wide">&nbsp;Previous</span></a>
   <label class="pick">
     <span class="visually-hidden">Choose a sensor</span>
     <select class="control" value={String(id)} onchange={go}>
@@ -138,16 +140,16 @@
     </select>
   </label>
   <a class="btn nav" href={next ? sensorHref(next.sensor_id) : undefined} aria-disabled={!next}
-     title={next ? `Next: ${displayName(next)}` : ''} aria-label="Next sensor"><span class="wide">Next </span>›</a>
+     title={next ? `Next: ${displayName(next)}` : ''} aria-label="Next sensor"><span class="wide">Next&nbsp;</span>›</a>
   {#if pos >= 0}<span class="count">{pos + 1} of {ordered.length}</span>{/if}
 </div>
 
 {#if metaError && !s}
-  <div class="panel error">Sensor not found ({metaError}). <a href="#/">Back to all sensors</a></div>
+  <div class="panel error">Sensor not found ({metaError}). <a href="#/locations">Back to all sensors</a></div>
 {:else if s}
   <header class="panel head">
     <div class="ident">
-      <h1>{displayName(s)} {#if s.simulated}<span class="tag" title="Device is in simulation mode">sim</span>{/if}</h1>
+      <h2 class="name">{displayName(s)} {#if s.simulated}<span class="tag" title="Device is in simulation mode">sim</span>{/if}</h2>
       <div class="sub">
         <span>{s.location || 'Unassigned'}</span>
         <span class="mono">{s.mac}</span>
@@ -164,7 +166,7 @@
     <div class="tiles">
       <div class="tile" class:dim={!fresh}>
         <span class="t-label"><i class="key" style="background: var(--series-temp)"></i>Temperature</span>
-        <span class="t-value">{fmtValue(s.temperature, 2)} <small>°C</small></span>
+        <span class="t-value mono">{fmtValue(s.temperature, 2)} <small>°C</small></span>
         <span class="t-foot">
           {#if fresh && VALUE_STATUS[s.temperature_status]}<StatusBadge info={VALUE_STATUS[s.temperature_status]} compact />{/if}
           {fmtLimits(limits?.temperature, '°C')}
@@ -172,7 +174,7 @@
       </div>
       <div class="tile" class:dim={!fresh}>
         <span class="t-label"><i class="key" style="background: var(--series-hum)"></i>Humidity</span>
-        <span class="t-value">{fmtValue(s.humidity, 2)} <small>%RH</small></span>
+        <span class="t-value mono">{fmtValue(s.humidity, 2)} <small>%RH</small></span>
         <span class="t-foot">
           {#if fresh && VALUE_STATUS[s.humidity_status]}<StatusBadge info={VALUE_STATUS[s.humidity_status]} compact />{/if}
           {fmtLimits(limits?.humidity, '%RH')}
@@ -218,7 +220,7 @@
     </div>
     {#if showTable}
       <div class="panel tablewrap">
-        <table class="num">
+        <table class="num data">
           <thead>
             {#if bucketed}
               <tr><th>Period start (PHT)</th><th>Temp avg °C</th><th>min</th><th>max</th><th>Humidity avg %RH</th><th>min</th><th>max</th><th>Readings</th></tr>
@@ -251,7 +253,7 @@
 {/if}
 
 <style>
-  .crumbs { margin-bottom: 10px; }
+  .crumbs { margin-bottom: 10px; font-size: 13px; color: var(--ink-2); }
   .crumbs a { color: var(--ink-2); text-decoration: none; }
   .crumbs a:hover { color: var(--ink); text-decoration: underline; }
 
@@ -262,23 +264,22 @@
   .nav[aria-disabled="true"] { opacity: .4; pointer-events: none; }
   .count { color: var(--ink-2); font-size: 13px; }
 
-  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
   .panel.error { margin-bottom: 14px; }
 
   .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
   .ident { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  h1 { margin: 0; font-size: 20px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
-  .tag { font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--ink-2); }
+  .name { margin: 0; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 10.5px; font-weight: 500; padding: 0 5px; border-radius: 5px; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--border); }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; color: var(--ink-2); font-size: 13px; }
   .unnamed { font-style: italic; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 
   .tiles { display: flex; gap: 12px; flex-wrap: wrap; }
-  .tile { display: flex; flex-direction: column; gap: 4px; min-width: 190px; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); }
+  .tile { display: flex; flex-direction: column; gap: 4px; min-width: 190px; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
   .tile.dim .t-value { color: var(--ink-2); }
-  .t-label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+  .t-label { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
   .key { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
-  .t-value { font-size: 30px; font-weight: 600; line-height: 1.15; }
+  .t-value { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
   .t-value small { font-size: 15px; font-weight: 500; color: var(--ink-2); }
   .t-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; color: var(--ink-2); }
 
@@ -296,7 +297,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 6px 12px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; }
-  th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); font-weight: 600; font-size: 12px; }
+  th { position: sticky; top: 0; }
   .more { margin: 10px 12px; }
 
   @media (max-width: 760px) {

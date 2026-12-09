@@ -7,7 +7,7 @@
   import SummaryTable from './SummaryTable.svelte';
   import CompareChart from './CompareChart.svelte';
   import { downloadExport, fetchCompare, fetchReadings, fetchSensors, fetchSummary } from '../lib/api.js';
-  import { fmtInt, fmtPhtInput, fromPhtInput, rangePresets } from '../lib/format.js';
+  import { fmtDateTime, fmtInt, fmtPhtInput, fromPhtInput, rangePresets } from '../lib/format.js';
   import { replaceHash, route } from '../lib/router.svelte.js';
 
   const INTERVALS = [
@@ -189,9 +189,13 @@
 </script>
 
 <div class="page">
-  <h1>Data export</h1>
+  <div class="print-head">
+    <img src="/logo.png" alt="" width="40" height="32" />
+    <div><strong>Temperature &amp; Humidity Monitoring: data report</strong>
+      <span>Printed {fmtDateTime(new Date())} PHT</span></div>
+  </div>
 
-  <form class="panel query" onsubmit={(e) => { e.preventDefault(); apply(); }}>
+  <form class="panel query no-print" onsubmit={(e) => { e.preventDefault(); apply(); }}>
     <div class="row">
       <label class="field date">
         <span class="lbl">From (PHT)</span>
@@ -244,7 +248,9 @@
         {#if !applied.sim}· simulated data excluded{/if}
         {#if dirty}<span class="pending">Filters changed: press Show data</span>{/if}
       </div>
-      <div class="xl">
+      <div class="xl no-print">
+        <button class="btn" onclick={() => print()} disabled={!table || table.total === 0}
+                title="Print or save as PDF what this tab shows">Print / PDF</button>
         <button class="btn primary" onclick={download} disabled={exporting || !table || table.total === 0 || tooMany}>
           {exporting ? `Preparing Excel… ${exportSecs} s` : 'Download Excel (.xlsx)'}
         </button>
@@ -257,7 +263,7 @@
     {#if exportError}<p class="msg error" role="alert">Export failed: {exportError}</p>{/if}
     {#if exportDone}<p class="msg ok" role="status">{exportDone}</p>{/if}
 
-    <div class="tabs" role="tablist" aria-label="Views">
+    <div class="tabs no-print" role="tablist" aria-label="Views">
       {#each TABS as [id, label] (id)}
         <button role="tab" class="tab" aria-selected={tab === id} onclick={() => setTab(id)}>{label}</button>
       {/each}
@@ -303,16 +309,17 @@
 </div>
 
 <style>
-  h1 { margin: 0 0 12px; font-size: 20px; font-weight: 650; }
+  .print-head { display: none; }
+  .xl { display: flex; flex-wrap: wrap; gap: 8px; }
   .query { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
   .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
   .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .field.grow { flex: 1 1 280px; max-width: 520px; }
-  .lbl { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+  .lbl { font-size: 10.5px; color: var(--ink-2); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .btn.small { height: 30px; padding: 0 10px; font-size: 13px; }
   .check { display: inline-flex; align-items: center; gap: 8px; height: 34px; cursor: pointer; }
-  .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+  .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
   .actions { margin-left: auto; }
   .err { color: var(--critical); font-size: 13px; margin: 0; }
 
@@ -331,7 +338,7 @@
     border: 0; background: none; padding: 8px 14px; cursor: pointer; color: var(--ink-2); font-weight: 600;
     border-bottom: 2px solid transparent; margin-bottom: -1px;
   }
-  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
   .tab:hover { color: var(--ink); }
 
   .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 12px; }
@@ -340,7 +347,6 @@
   .empty strong { color: var(--ink); }
 
   @media (max-width: 760px) {
-    h1 { font-size: 18px; }
     .field:not(.presets):not(.grow):not(.date) { flex: 1 1 140px; }
     .field input, .field select { width: 100%; }
     .field.grow, .field.date { flex-basis: 100%; max-width: none; }
@@ -348,5 +354,12 @@
     .actions { flex: 1 1 100%; }
     .actions .btn { width: 100%; }
     .xl, .xl .btn { width: 100%; }
+  }
+  @media print {
+    .print-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .print-head div { display: flex; flex-direction: column; font-size: 12px; }
+    .print-head strong { font-size: 15px; }
+    .pending, .msg { display: none; }
+    .charts { grid-template-columns: 1fr; }
   }
 </style>

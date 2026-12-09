@@ -206,22 +206,34 @@ WebServer_TempHum/
 
 ## 6. Dashboard (Task 3)
 
+The layout follows the reference design `thg-monitoring-working/index.html`: a dark sidebar with
+the sections, a sticky page header (title, LIVE badge, time of the newest reading, PHT clock), white
+cards with slate borders, tinted status badges and monospace figures. Below 900 px the sidebar
+becomes a top strip with scrollable tabs. Light and dark mode follow the browser setting.
+
+| Page | Address | Content |
+|------|---------|---------|
+| Overview | `#/` | 6 KPI cards (locations, sensors, online, offline, normal, alarms + errors); one card per location (average temperature and humidity of current readings, online count, status badges); "Needs attention" list (alarm > error > offline > no data, 12 shown, 5 on phones) |
+| Live readings | `#/live?state=attention\|alarm\|error\|down\|ok` | Every sensor in one sortable table with search, location and status filters |
+| Locations | `#/locations[/<name>]` | One tab per location (plus All): sensor cards with 24 h sparklines |
+| Sensor trends | `#/sensor/<id>` | Detail view (below) |
+| Data export | `#/export?...` | Section 7, plus Print / PDF of the shown tab |
+
 ```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ DEC  Temperature & Humidity Monitoring                       ● Live  14:32 PHT │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ [Sensors 73] [● Normal 34] [● Alarms 38] [● Errors 0] [● Offline 1]          │
-│ [search name/MAC/location/IP] [All locations ▾] [All|Alarms|Errors|Offline]  │
-│ ▼ Cold Room  10 sensors  ● 4 alarms  ● 1 offline                             │
-│ ┌───────────────┐┌───────────────┐┌───────────────┐  cards: 5/row desktop,   │
-│ │A4CF12000004 ▲Alarm            │ │               │  1/row on phones          │
-│ │ 19.1 °C  36.3 %RH ▼Low        │ │               │                           │
-│ │ Last 24 h ~~temp~~ ~~hum~~    │ │               │                           │
-│ │ Updated 2 s ago   A4:CF:…     │ │               │                           │
-│ └───────────────┘└───────────────┘└───────────────┘                          │
-│ ▶ Laboratory (collapsed groups load nothing)                                 │
-└──────────────────────────────────────────────────────────────────────────────┘
+┌──────────┬───────────────────────────────────────────────────────────────────┐
+│ DEC      │ Overview [LIVE]                        Last data 14:32  14:32 PHT │
+│ TempHum  ├───────────────────────────────────────────────────────────────────┤
+│▌Overview │ [Locations 8][Sensors 73][Online 72][Offline 1][Normal 34][Alarms]│
+│ Live     │ ┌─────────────┐┌─────────────┐┌─────────────┐  ┌───────────────┐ │
+│ Locations│ │▓ Cold Room ▓││▓ Laboratory▓││▓ Office    ▓│  │Needs attention│ │
+│ Export   │ │ 25.6 °C 53 %││ 22.4 °C 58 %││ 27.2 °C 51 %│  │▲Alarm Room 1  │ │
+│          │ │ Online 9/10 ││ Online 9/9  ││ Online 9/9  │  │○Offline …     │ │
+│ ● Live   │ └─────────────┘└─────────────┘└─────────────┘  └───────────────┘ │
+└──────────┴───────────────────────────────────────────────────────────────────┘
 ```
+
+Chart colours are not taken from the reference: temperature stays orange and humidity blue (the
+validated series colours), and limits come from the devices, so there is no global threshold page.
 
 - **Live values** come from `/ws/live`. Updates are batched per animation frame, so 72 sensors
   reporting every few seconds do not cause layout work per message.
@@ -234,7 +246,8 @@ WebServer_TempHum/
 - Sensors with `record == false` show live values and the note "Live only: no saved readings".
   They have no sparkline or history.
 - **Groups and cards keep a stable alphabetical order**, so live updates never make them jump.
-  Alarms are found with the Alarms filter and the counts in each group header instead. Collapsed
+  Alarms are found on the overview, in the live table (sortable by status) and in the counts in
+  each group header instead. Collapsed
   groups are remembered per browser.
 - **Detail view** (`#/sensor/<id>`): metadata, live values with their limits, separate temperature
   and humidity charts with dashed, labelled limit lines and a min–max band when data is bucketed,
