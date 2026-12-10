@@ -186,7 +186,10 @@ WebServer_TempHum/
 │   │   │   └── live.py        In-memory latest state, grouping by location, WebSocket fan-out
 │   │   ├── api/               routes.py (history, sparklines, range table, summary, compare, xlsx),
 │   │   │                      queries.py (shared SQL), export.py (streaming Excel writer)
-│   │   ├── auth.py            HTTP Basic portal login (everything except /api/health)
+│   │   ├── auth.py            sign-in sessions, role checks, login throttling
+│   │   ├── permissions.py     roles and what each may do
+│   │   ├── security.py        scrypt password hashes, session tokens
+│   │   ├── users_cli.py       shell recovery (temphum-users)
 │   │   └── static/            built dashboard (output of frontend/, committed)
 │   ├── migrations/001_initial.sql, 002_history_indexes.sql
 │   ├── tests/test_payload.py, test_api.py (integration, needs TEST_DATABASE_URL)
@@ -293,19 +296,73 @@ pre-filled with that sensor and range). The address bar keeps the query, so a li
 
 ---
 
-## 8. Running locally
+## 8. Users and roles
+
+Sign-in replaces the earlier single HTTP Basic password (migration `004_users.sql`, `app/auth.py`,
+`app/api/accounts.py`).
+
+| Role | View data | Reports / Excel | Sensor settings, device page links | User management |
+|------|:-:|:-:|:-:|:-:|
+| System Admin (`admin`) | ✓ | ✓ | ✓ | ✓ |
+| Facilities Manager (`manager`) | ✓ | ✓ | ✓ | |
+| Engineer (`engineer`) | ✓ | ✓ | read-only: IP shown as text | |
+
+- **Enforced on the server.** Every `/api` and `/ws` request needs a session
+  (`AuthMiddleware`); routes declare the permission they need (`require(...)`). The UI hides
+  menu items and buttons the role cannot use, and shows "Not available for your role" for a typed URL.
+- **Sessions.** Random 256-bit token in an HttpOnly, SameSite=Strict cookie (Secure over HTTPS);
+  the database stores its SHA-256 only. Sessions end after 7 days unused or 30 days in any case,
+  at sign-out, password reset or change (other browsers), deactivation and deletion. Role changes
+  apply to the next request; an open live feed re-checks its session every 60 s.
+- **Passwords.** scrypt (N=2^15, r=8, p=1, per-user salt), at least 8 characters. Unknown user
+  names take as long to reject as wrong passwords. After 5 failed attempts for a name, each further
+  attempt must wait 30 s, doubling up to 15 min.
+- **Safety rules.** Admins cannot change their own role, deactivate or delete themselves, and the
+  last active System Admin cannot be removed or demoted.
+- **First admin.** When the `users` table is empty, startup creates System Admin
+  `PORTAL_USERNAME` with `PORTAL_PASSWORD` (the installer's generated password), so existing
+  logins keep working. Without users and without `PORTAL_PASSWORD` (development only) the portal
+  stays open, as before.
+- **Audit trail** (`audit_log`): sign-ins, failed sign-ins, user changes, sensor and location
+  settings; the latest 100 are listed on the User management page.
+
+### Sensor settings and device pages
+
+The transmitters keep their own settings (limits, intervals, name, location) and accept changes
+only on their built-in web page; their firmware does not take settings over MQTT. So the portal:
+
+- links each sensor's IP address (`sensors.ip`, reported in every reading) to `http://<ip>/`
+  in a new tab: cards, live table, detail page ("Device settings") and Sensor settings page.
+  The link works from a computer that can reach the sensors' network. Engineers see the address
+  as text.
+- keeps two portal-side settings (Admin and Facilities Manager, `app/api/settings.py`):
+  hide/show a sensor on the dashboard (`sensors.enabled`; saved readings stay exportable) and
+  the name shown for a location (`locations.display_name`; the name the devices send is unchanged).
+  Both update open dashboards at once.
+
+Changing device settings from the portal would need an MQTT configuration topic in the
+firmware (`jundychitan/esp32_rtu`) plus access rules for it; not done.
+
+| Endpoint | Who |
+|----------|-----|
+| `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | anyone |
+| `POST /api/auth/password` (own password) | signed in |
+| `GET/POST /api/users`, `PATCH/DELETE /api/users/{id}`, `GET /api/audit` | System Admin |
+| `PATCH /api/sensors/{id}/settings` `{enabled}`, `PATCH /api/locations/{id}` `{display_name}` | Admin, Facilities Manager |
+| everything else (`GET`) | signed in |
+
+## 9. Running locally
 
 See the [README](../README.md#quick-start).
 
-## 9. Next steps
+## 10. Next steps
 
 1. ~~Task 2: History API~~ (done, section 4).
 2. ~~Task 3: Frontend dashboard~~ (done, section 6).
 3. ~~Task 4: Range extraction page and xlsx export~~ (done, section 7).
 4. ~~Task 5: Deployment~~ (done early, see [DEPLOYMENT.md](DEPLOYMENT.md)).
    - `deploy/install.sh` installs and updates everything.
-   - The portal is protected with a password (HTTP Basic auth, `app/auth.py`). The browser asks
-     for it once and reuses it for the API and the live WebSocket.
+   - Sign-in with users and roles (section 8).
    - HTTPS: `DOMAIN=<host> install.sh` puts Apache with a free Let's Encrypt certificate in front of
      the app, which then listens on localhost only. Apache rather than Caddy, because servers like
      the test server already run Apache on port 80.

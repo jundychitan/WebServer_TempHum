@@ -252,6 +252,8 @@ MQTT_TOPICS=esp32rtu/#
 TIMESYNC_TOPIC=server_data/timeSync
 LOCAL_TZ=Asia/Manila
 STORE_SIMULATED=true
+# First System Admin, created only while the portal has no users. Later
+# password changes are made in the portal (or: sudo temphum-users reset-password admin)
 PORTAL_USERNAME=admin
 PORTAL_PASSWORD=$PORTAL_PASSWORD
 EOF
@@ -259,6 +261,7 @@ umask 022
 chown root:"$APP_USER" "$ENV_FILE"
 chmod 640 "$ENV_FILE"
 
+install -m 755 "$SRC_DIR"/deploy/temphum-users.sh /usr/local/bin/temphum-users
 install -m 644 "$SRC_DIR"/deploy/systemd/temphum.service        /etc/systemd/system/
 install -m 644 "$SRC_DIR"/deploy/systemd/temphum-backup.service /etc/systemd/system/
 install -m 644 "$SRC_DIR"/deploy/systemd/temphum-backup.timer   /etc/systemd/system/
@@ -459,7 +462,9 @@ cat <<EOF
  Installation complete
 =============================================================================
  Portal         $PORTAL_URL
-                user: admin   password: $PORTAL_PASSWORD
+                first System Admin: admin   password: $PORTAL_PASSWORD
+                (or the password you set in the portal; add other users under
+                User management; locked out: sudo temphum-users reset-password admin)
 
  Device settings (each ESP32: Device Configuration page -> MQTT)
                 server:   $IP

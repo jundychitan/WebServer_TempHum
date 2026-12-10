@@ -3,6 +3,7 @@
   // graphs (default last 24 h), a sensor switcher and a data table.
   import TimeSeriesChart from './TimeSeriesChart.svelte';
   import StatusBadge from './StatusBadge.svelte';
+  import DeviceLink from './DeviceLink.svelte';
   import { fetchHistory, fetchSensor } from '../lib/api.js';
   import { sensors, live, onReading } from '../lib/live.svelte.js';
   import { STATE_INFO, VALUE_STATUS, compareText, displayName, sensorState } from '../lib/status.js';
@@ -154,12 +155,13 @@
         <span>{s.location || 'Unassigned'}</span>
         <span class="mono">{s.mac}</span>
         {#if !s.name}<span class="unnamed" title="Set a sensor name on the device's Program Settings page">No sensor name set on the device</span>{/if}
-        {#if s.ip}<span>IP {s.ip}</span>{/if}
+        <span>IP <DeviceLink ip={s.ip} /></span>
         {#if s.interval_s}<span>Reads every {s.interval_s} s</span>{/if}
         {#if s.record_interval_min}<span>Saves every {s.record_interval_min} min</span>{/if}
       </div>
       <div class="sub">
         <StatusBadge info={STATE_INFO[st]} />
+        <DeviceLink ip={s.ip} button label="Device settings" />
         <span>{s.received_at ? `Last reading ${fmtAgo(s.received_at, live.now)} (${fmtDateTime(s.received_at)} PHT)` : 'No readings yet'}</span>
       </div>
     </div>

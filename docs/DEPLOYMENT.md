@@ -34,7 +34,7 @@ The script detects the RAM and picks the settings. After resizing a Linode, run 
    sudo bash install.sh
    ```
 3. The final box shows:
-   - the **portal password** (user `admin`)
+   - the **portal password** of the first System Admin (user `admin`)
    - the **device MQTT password** (user `esp32rtu`)
 
    Both are also saved on the server, readable only by root:
@@ -81,6 +81,32 @@ Run the same command again. It:
 sudo bash install.sh
 ```
 
+## Users and roles
+
+Sign in as `admin` with the portal password from the install summary, then open **User
+management** to add people. Each person gets their own user name and a role:
+
+- **System Admin**: everything, including users.
+- **Facilities Manager**: data, reports and sensor settings.
+- **Engineer**: data and reports only (read-only).
+
+Everyone can change their own password under **My account** (click your name, bottom left;
+on a phone, the round initial at the top right). Admins can reset anyone's password and
+deactivate or delete users; that signs them out at once.
+
+Locked out (forgotten admin password), from the server's shell:
+
+```bash
+sudo temphum-users reset-password admin
+```
+
+Other commands: `sudo temphum-users list`, `sudo temphum-users create-admin <name>`. Passwords are
+typed at a prompt and never appear in the shell history.
+
+Updating from a version before user management keeps working: the first start creates the System
+Admin `admin` with the existing portal password. The browser's old login pop-up is replaced by the
+portal's sign-in page.
+
 ## Day-to-day commands
 
 | Task | Command |
@@ -88,6 +114,7 @@ sudo bash install.sh
 | Service status | `systemctl status temphum` |
 | Live log | `journalctl -u temphum -f` |
 | Health (no login needed) | `curl http://127.0.0.1:8000/api/health` |
+| Portal users (recovery) | `sudo temphum-users list` / `reset-password <name>` |
 | Restart | `sudo systemctl restart temphum` |
 | Change a setting | add it to `/etc/temphum/local.env` (e.g. `EXPORT_MAX_ROWS=500000`), then restart. `temphum.env` is rewritten by every install/update; `local.env` is kept and wins |
 | Backup now | `sudo /opt/temphum/app/deploy/backup.sh` |
@@ -156,8 +183,12 @@ sudo certbot certificates
 
 ## Security notes
 
-- **Logins:** the portal login, MQTT and SSH are all password or key protected, and PostgreSQL is
-  not reachable from outside.
+- **Logins:** portal users each have their own password and role (stored as scrypt hashes, with
+  repeated wrong passwords slowed down); MQTT and SSH are password or key protected, and PostgreSQL
+  is not reachable from outside.
+- **Sensor web pages:** the portal links to `http://<sensor IP>/`. Those pages are on the sensors'
+  own network and protected by the device's own password; they work from a computer that can reach
+  that network.
 - **Device permissions:** devices may only publish their own readings and read the time broadcast.
   They cannot send a fake time to the other devices.
 - **Encryption:** without HTTPS, portal and MQTT passwords cross the network unencrypted. Turn on
@@ -171,7 +202,8 @@ sudo certbot certificates
 | `/opt/temphum/venv` | Python environment |
 | `/etc/temphum/temphum.env` | portal settings, rewritten by `install.sh` (`root:temphum 640`) |
 | `/etc/temphum/local.env` | optional, your own overrides; never touched by `install.sh` |
-| `/etc/temphum/secrets` | generated passwords (`root 600`) |
+| `/etc/temphum/secrets` | generated passwords (`root 600`); the portal password is the first admin's initial one |
+| `/usr/local/bin/temphum-users` | user recovery commands |
 | `/etc/temphum/install.conf` | remembered installer choices (`ENABLE_FIREWALL`, `DOMAIN`, `LE_EMAIL`) |
 | `/etc/apache2/sites-available/temphum.conf` | HTTPS site (with `DOMAIN` only) |
 | `/etc/letsencrypt/live/<host>/` | certificate (with `DOMAIN` only) |

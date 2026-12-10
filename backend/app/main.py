@@ -12,24 +12,50 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
+from app.api.accounts import admin as users_router
+from app.api.accounts import router as accounts_router
 from app.api.routes import router as api_router
-from app.auth import BasicAuthMiddleware
+from app.api.settings import router as settings_router
+from app.auth import SESSION_COOKIE, AuthMiddleware, LoginThrottle, user_for_token
 from app.config import settings
 from app.db import create_pool, migrate
 from app.mqtt.listener import MqttListener
 from app.services.ingest import RecordWriter, SensorRegistry, periodic
+from app.security import hash_password
 from app.services.live import LiveState
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("temphum")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+WS_RECHECK_S = 60      # how often an open live feed re-checks its sign-in
+
+
+async def bootstrap_users(pool) -> bool:
+    """Create the first System Admin from PORTAL_USERNAME / PORTAL_PASSWORD
+    when there are no users yet. Returns True for open mode (no users and no
+    password: development only)."""
+    if await pool.fetchval("SELECT count(*) FROM users"):
+        return False
+    if not settings.portal_password:
+        log.warning("No portal users and PORTAL_PASSWORD is not set: the portal is open to anyone who can reach it")
+        return True
+    pw_hash = await asyncio.to_thread(hash_password, settings.portal_password)
+    await pool.execute(
+        "INSERT INTO users (username, full_name, password_hash, role) VALUES ($1, NULL, $2, 'admin')"
+        " ON CONFLICT DO NOTHING", settings.portal_username, pw_hash)
+    log.info("Created the first System Admin %r from PORTAL_USERNAME / PORTAL_PASSWORD", settings.portal_username)
+    return False
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     pool = await create_pool(settings.database_url)
     await migrate(pool)
+
+    app.state.pool = pool
+    app.state.auth_open = await bootstrap_users(pool)
+    app.state.login_throttle = LoginThrottle()
 
     registry = SensorRegistry(pool)
     await registry.load()
@@ -39,8 +65,12 @@ async def lifespan(app: FastAPI):
         " s.read_interval_s, s.record_interval_min, s.simulated, s.connection_status, s.last_seen,"
         " s.temp_low, s.temp_high, s.hum_low, s.hum_high,"
         " coalesce(l.display_name, l.name, 'Unassigned') AS location"
-        " FROM sensors s LEFT JOIN locations l ON l.id = s.location_id WHERE s.enabled"
+        " FROM sensors s LEFT JOIN locations l ON l.id = s.location_id"
     ))
+    live.load_settings(
+        [r["mac"] for r in await pool.fetch("SELECT upper(mac::text) AS mac FROM sensors WHERE NOT enabled")],
+        {r["id"]: r["shown"] for r in await pool.fetch("SELECT id, coalesce(display_name, name) AS shown FROM locations")},
+    )
     writer = RecordWriter(pool, settings.write_buffer_max)
     listener = MqttListener(settings, registry, writer, live)
 
@@ -67,11 +97,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Temperature & Humidity Monitoring", lifespan=lifespan)
+app.include_router(accounts_router)
+app.include_router(users_router)
+app.include_router(settings_router)
 app.include_router(api_router)
-if settings.portal_password:
-    app.add_middleware(BasicAuthMiddleware, username=settings.portal_username, password=settings.portal_password)
-else:
-    log.warning("PORTAL_PASSWORD is not set: the portal is open to anyone who can reach it")
+app.add_middleware(AuthMiddleware)
 
 
 @app.get("/api/health")
@@ -108,8 +138,16 @@ async def ws_live(ws: WebSocket):
     q = live.subscribe()
     try:
         await ws.send_json({"type": "snapshot", "groups": live.grouped()})
+        token = ws.cookies.get(SESSION_COOKIE)
         while True:
-            msg = await q.get()
+            try:
+                msg = await asyncio.wait_for(q.get(), WS_RECHECK_S)
+            except asyncio.TimeoutError:
+                # Signed out, deactivated or deleted meanwhile: end the feed
+                if not app.state.auth_open and await user_for_token(app.state.pool, token) is None:
+                    await ws.close(code=1008)
+                    return
+                continue
             if msg is None:          # dropped as a slow consumer
                 await ws.close(code=1013)
                 return

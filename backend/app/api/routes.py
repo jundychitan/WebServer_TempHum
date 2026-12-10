@@ -21,9 +21,12 @@ from app.api.queries import (
     SPARKLINES_SQL, RangeFilter, bucketed_count_query, bucketed_readings_query, choose_bucket,
     compare_series_query, readings_count_query, readings_query, summary_query,
 )
+from app.auth import require
 from app.config import settings
+from app.permissions import EXPORT, VIEW
 
-router = APIRouter(prefix="/api")
+# Every role may view; the sign-in itself is checked by AuthMiddleware
+router = APIRouter(prefix="/api", dependencies=[Depends(require(VIEW))])
 
 MAX_PAGE_SIZE = 1000
 
@@ -301,7 +304,7 @@ async def compare(request: Request, f: Filter):
     })
 
 
-@router.get("/export.xlsx", response_class=FileResponse)
+@router.get("/export.xlsx", response_class=FileResponse, dependencies=[Depends(require(EXPORT))])
 async def export_xlsx(
     request: Request, f: Filter,
     interval: int | None = None,

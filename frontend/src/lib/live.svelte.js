@@ -44,19 +44,50 @@ function handle(msg) {
 }
 
 let retry = 1000;
+let socket = null;
+let retryTimer = 0;
+let running = false;
+
 function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/live`);
+  socket = ws;
   ws.onopen = () => { live.connected = true; live.everConnected = true; retry = 1000; };
   ws.onmessage = (ev) => handle(JSON.parse(ev.data));
   ws.onclose = () => {
+    if (socket !== ws) return;
     live.connected = false;
-    setTimeout(connect, retry);
+    if (!running) return;
+    // A refused handshake may mean the session ended: let the app re-check
+    onDisconnect?.();
+    retryTimer = setTimeout(connect, retry);
     retry = Math.min(retry * 2, 30000);
   };
 }
 
-export function startLive() {
+/** @type {(() => void) | null} */
+let onDisconnect = null;
+
+// Clock for "updated 5 s ago" and stale detection
+setInterval(() => { live.now = Date.now(); }, 5000);
+
+/** Open the live feed (after sign-in). `disconnected` runs on every drop. */
+export function startLive(disconnected = null) {
+  if (running) return;
+  running = true;
+  onDisconnect = disconnected;
+  retry = 1000;
   connect();
-  // Clock for "updated 5 s ago" and stale detection
-  setInterval(() => { live.now = Date.now(); }, 5000);
+}
+
+/** Close the live feed and forget all sensors (at sign-out). */
+export function stopLive() {
+  running = false;
+  clearTimeout(retryTimer);
+  const ws = socket;
+  socket = null;
+  ws?.close();
+  live.connected = false;
+  live.everConnected = false;
+  pending = new Map();
+  sensors.clear();
 }

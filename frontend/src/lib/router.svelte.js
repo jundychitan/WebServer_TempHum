@@ -5,6 +5,9 @@
 //   #/locations[/<name>]   sensor cards with 24 h trends, one tab per location
 //   #/sensor/<id>          trends of one sensor
 //   #/export?<query>       range extraction
+//   #/settings             portal sensor/location settings (admin, manager)
+//   #/users                user management (System Admin)
+//   #/account              own password
 
 function parse(hash) {
   const [path, query = ''] = hash.replace(/^#/, '').split('?');
@@ -12,6 +15,8 @@ function parse(hash) {
   if (m) return { name: 'sensor', id: Number(m[1]), loc: '', query };
   if (path.startsWith('/export')) return { name: 'export', id: undefined, loc: '', query };
   if (path.startsWith('/live')) return { name: 'live', id: undefined, loc: '', query };
+  for (const name of ['settings', 'users', 'account'])
+    if (path.startsWith(`/${name}`)) return { name, id: undefined, loc: '', query };
   m = path.match(/^\/locations(?:\/(.+))?/);
   if (m) return { name: 'locations', id: undefined, loc: m[1] ? decodeURIComponent(m[1]) : '', query };
   return { name: 'overview', id: undefined, loc: '', query: '' };

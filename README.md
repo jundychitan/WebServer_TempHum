@@ -20,6 +20,7 @@ rationale, schema and roadmap.
 | Deployment: one-script install/update (Mosquitto, PostgreSQL, systemd, backups, firewall, portal login, optional HTTPS with a free certificate) | done, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | Dashboard: sensors grouped by location, live cards with 24 h sparklines, alarm/error/offline filters, detail view with temperature and humidity charts (24 h / 7 d / 30 d), sensor switcher, data table, dark mode, mobile layout | done, see [Dashboard](docs/ARCHITECTURE.md#6-dashboard-task-3) |
 | Data export page: date/time range (PHT) with quick ranges, sensor picker, every reading or 5 min … daily averages, sortable paged table, per-sensor summary, comparison graphs (up to 8 sensors), Excel download | done, see [Data export](docs/ARCHITECTURE.md#7-data-export-task-4) |
+| Users and roles: sign-in page, System Admin / Facilities Manager / Engineer, user management, audit trail, sensor settings (hide sensors, location names), clickable sensor IPs to each device's web page | done, see [Users and roles](docs/ARCHITECTURE.md#8-users-and-roles) |
 
 ## Frontend development
 

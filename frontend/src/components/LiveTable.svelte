@@ -4,6 +4,7 @@
   // readings arrive; the sort order only changes when the user re-sorts or
   // the sort column is a live value.
   import StatusBadge from './StatusBadge.svelte';
+  import DeviceLink from './DeviceLink.svelte';
   import { sensors, live } from '../lib/live.svelte.js';
   import { STATE_INFO, VALUE_STATUS, compareText, displayName, sensorState } from '../lib/status.js';
   import { STATE_RANK, locName } from '../lib/locations.js';
@@ -25,6 +26,7 @@
     { id: 'humidity', label: 'Humidity %RH', num: true },
     { id: 'state', label: 'Status' },
     { id: 'updated', label: 'Updated', num: true },
+    { id: 'ip', label: 'IP address' },
     { id: 'mac', label: 'MAC' },
   ];
 
@@ -58,6 +60,7 @@
     humidity: (a, b) => num(a.s.humidity) - num(b.s.humidity) || byName(a, b),
     updated: (a, b) => num(Date.parse(a.s.received_at)) - num(Date.parse(b.s.received_at)) || byName(a, b),
     mac: (a, b) => compareText(a.s.mac, b.s.mac),
+    ip: (a, b) => compareText(a.s.ip, b.s.ip) || byName(a, b),
   };
   const shown = $derived.by(() => {
     const list = rows.filter(keep).sort(SORTS[sortBy]);
@@ -123,6 +126,7 @@
           </td>
           <td><StatusBadge compact info={STATE_INFO[r.st]} /></td>
           <td class="num muted">{r.s.received_at ? fmtAgo(r.s.received_at, live.now) : '–'}</td>
+          <td class="col-ip"><DeviceLink ip={r.s.ip} /></td>
           <td class="mono muted small">{r.s.mac}</td>
         </tr>
       {:else}
@@ -137,6 +141,7 @@
 <style>
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
   .search { flex: 1 1 240px; max-width: 340px; }
+  .col-ip { font-size: 12.5px; }
   .search input { width: 100%; }
   .seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
   .result { margin-left: auto; color: var(--ink-2); font-size: 13px; }
@@ -180,6 +185,7 @@
     .col-name { position: sticky; left: 0; z-index: 2; background: var(--surface); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
     th.col-name { z-index: 3; background: var(--surface-2); }
     .col-mac, .col-location { display: none; }
+    td.col-ip { font-size: 12px; }
     .sub { display: block; font-size: 11.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
     td.small { display: none; }
   }

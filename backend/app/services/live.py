@@ -21,6 +21,26 @@ class LiveState:
         self._s = settings
         self._sensors: dict[str, dict[str, Any]] = {}   # mac -> snapshot
         self._clients: set[asyncio.Queue] = set()
+        self._hidden: set[str] = set()                    # macs of disabled sensors
+        self._loc_names: dict[int, str] = {}              # location_id -> name shown
+
+    # ---- portal settings ---------------------------------------------------
+    def load_settings(self, hidden_macs: list[str], location_names: dict[int, str]) -> None:
+        self._hidden = {m.upper() for m in hidden_macs}
+        self._loc_names = dict(location_names)
+
+    def set_hidden(self, mac: str, hidden: bool) -> None:
+        """Hide or show a sensor; clients get a fresh snapshot."""
+        mac = mac.upper()
+        (self._hidden.add if hidden else self._hidden.discard)(mac)
+        self._broadcast({"type": "snapshot", "groups": self.grouped()})
+
+    def set_location_name(self, location_id: int, name: str) -> None:
+        self._loc_names[location_id] = name
+        for snap in self._sensors.values():
+            if snap.get("location_id") == location_id:
+                snap["location"] = name
+        self._broadcast({"type": "snapshot", "groups": self.grouped()})
 
     # ---- updates -----------------------------------------------------------
     def seed(self, rows: list[Any]) -> None:
@@ -47,7 +67,7 @@ class LiveState:
             sensor_id=sensor_id,
             device_id=p.device_id,
             name=p.name,
-            location=p.location,
+            location=self._loc_names.get(location_id, p.location) if location_id is not None else p.location,
             location_id=location_id,
             ip=p.ip,
             time=p.time.isoformat() if p.time else None,
@@ -66,13 +86,15 @@ class LiveState:
         )
         # A data message proves the device is connected, whatever the retained status says
         snap["connection"] = "online"
-        self._broadcast({"type": "reading", "sensor": self._view(snap)})
+        if p.mac not in self._hidden:
+            self._broadcast({"type": "reading", "sensor": self._view(snap)})
         return snap
 
     def update_connection(self, mac: str, status: str) -> None:
         snap = self._sensors.setdefault(mac, {"mac": mac})
         snap["connection"] = status
-        self._broadcast({"type": "status", "mac": mac, "connection": status})
+        if mac not in self._hidden:
+            self._broadcast({"type": "status", "mac": mac, "connection": status})
 
     # ---- queries -----------------------------------------------------------
     def _view(self, snap: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +108,7 @@ class LiveState:
         return out
 
     def snapshot(self) -> list[dict[str, Any]]:
-        return [self._view(s) for s in self._sensors.values()]
+        return [self._view(s) for m, s in self._sensors.items() if m not in self._hidden]
 
     def grouped(self) -> list[dict[str, Any]]:
         """Sensors grouped by location, both sorted by name."""

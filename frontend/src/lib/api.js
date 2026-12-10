@@ -1,14 +1,44 @@
-// REST calls. The browser sends the portal login (HTTP Basic) automatically.
+// REST calls. The session cookie goes with every request automatically; a 401
+// means the session ended, and the app returns to the sign-in page.
+import { sessionEnded } from './auth.svelte.js';
 
-async function getJson(url, signal) {
-  const r = await fetch(url, { signal, headers: { Accept: 'application/json' } });
-  if (!r.ok) {
-    let detail = `${r.status} ${r.statusText}`;
-    try { detail = (await r.json()).detail || detail; } catch { /* not JSON */ }
-    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
-  }
+async function errorText(r) {
+  let detail = `${r.status} ${r.statusText}`;
+  try {
+    const d = (await r.json()).detail;
+    // FastAPI validation errors: [{ loc, msg }]
+    if (Array.isArray(d)) detail = d.map((e) => `${e.loc?.at(-1) ?? ''}: ${String(e.msg).replace(/^Value error, /, '')}`).join('; ');
+    else if (d) detail = typeof d === 'string' ? d : JSON.stringify(d);
+  } catch { /* not JSON */ }
+  return detail;
+}
+
+/** @param {string} url @param {{ method?: string, body?: any, signal?: AbortSignal }} [opts] */
+async function request(url, { method = 'GET', body = undefined, signal = undefined } = {}) {
+  const r = await fetch(url, {
+    method, signal,
+    headers: { Accept: 'application/json', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401) sessionEnded();
+  if (!r.ok) throw new Error(await errorText(r));
   return r.json();
 }
+
+const getJson = (url, signal) => request(url, { signal });
+
+// ---- accounts, users and settings ------------------------------------------
+export const changePassword = (current_password, new_password) =>
+  request('/api/auth/password', { method: 'POST', body: { current_password, new_password } });
+export const fetchUsers = (signal) => getJson('/api/users', signal);
+export const createUser = (u) => request('/api/users', { method: 'POST', body: u });
+export const updateUser = (id, changes) => request(`/api/users/${id}`, { method: 'PATCH', body: changes });
+export const deleteUser = (id) => request(`/api/users/${id}`, { method: 'DELETE' });
+export const fetchAudit = (signal) => getJson('/api/audit?limit=100', signal);
+export const fetchLocations = (signal) => getJson('/api/locations', signal);
+export const fetchAllSensors = (signal) => getJson('/api/sensors?include_disabled=true', signal);
+export const setSensorEnabled = (id, enabled) => request(`/api/sensors/${id}/settings`, { method: 'PATCH', body: { enabled } });
+export const renameLocation = (id, display_name) => request(`/api/locations/${id}`, { method: 'PATCH', body: { display_name } });
 
 export const fetchSparklines = (locationId, signal) =>
   getJson(`/api/locations/${locationId}/sparklines?hours=24&bucket_min=15`, signal);
@@ -57,11 +87,8 @@ export const fetchCompare = (q, signal) => getJson(`/api/compare?${rangeParams(q
 /** Build the Excel file on the server and save it in the browser. */
 export async function downloadExport(q, { sort, order }) {
   const r = await fetch(`/api/export.xlsx?${tableParams(q, { sort, order })}`);
-  if (!r.ok) {
-    let detail = `${r.status} ${r.statusText}`;
-    try { detail = (await r.json()).detail || detail; } catch { /* not JSON */ }
-    throw new Error(detail);
-  }
+  if (r.status === 401) sessionEnded();
+  if (!r.ok) throw new Error(await errorText(r));
   const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || 'temphum.xlsx';
   const url = URL.createObjectURL(await r.blob());
   const a = Object.assign(document.createElement('a'), { href: url, download: name });

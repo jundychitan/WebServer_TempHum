@@ -7,16 +7,36 @@
   import Locations from './components/Locations.svelte';
   import SensorDetail from './components/SensorDetail.svelte';
   import Export from './components/Export.svelte';
+  import Login from './components/Login.svelte';
+  import Users from './components/Users.svelte';
+  import Settings from './components/Settings.svelte';
+  import Account from './components/Account.svelte';
   import { route } from './lib/router.svelte.js';
-  import { live, sensors } from './lib/live.svelte.js';
+  import { live, sensors, startLive, stopLive } from './lib/live.svelte.js';
+  import { auth, can, loadMe, logout } from './lib/auth.svelte.js';
   import { fmtAgo, fmtShortTime } from './lib/format.js';
 
+  // Pages and the permission each needs (the server checks the same)
   const NAV = [
-    { id: 'overview', href: '#/', label: 'Overview', icon: '▦' },
-    { id: 'live', href: '#/live', label: 'Live readings', icon: '≡' },
-    { id: 'locations', href: '#/locations', label: 'Locations', icon: '⌂' },
-    { id: 'export', href: '#/export', label: 'Data export', icon: '⇩' },
+    { id: 'overview', href: '#/', label: 'Overview', icon: '▦', perm: 'view' },
+    { id: 'live', href: '#/live', label: 'Live readings', icon: '≡', perm: 'view' },
+    { id: 'locations', href: '#/locations', label: 'Locations', icon: '⌂', perm: 'view' },
+    { id: 'export', href: '#/export', label: 'Data export', icon: '⇩', perm: 'export' },
+    { id: 'settings', href: '#/settings', label: 'Sensor settings', icon: '⚙', perm: 'sensors.edit' },
+    { id: 'users', href: '#/users', label: 'User management', icon: '☺', perm: 'users.manage' },
   ];
+  const nav = $derived(NAV.filter((n) => can(n.perm)));
+  const allowedHere = $derived(can(NAV.find((n) => n.id === route.name)?.perm ?? 'view'));
+
+  loadMe();
+
+  // Live feed only while signed in. When it drops, check whether the session
+  // is still valid (it may have ended on the server).
+  $effect(() => {
+    if (!auth.user) return;
+    startLive(() => loadMe());
+    return () => stopLive();
+  });
 
   const PAGES = {
     overview: ['Overview', 'Site summary, location averages and sensors that need attention'],
@@ -24,6 +44,9 @@
     locations: ['Locations', 'Sensor cards with the last 24 hours of saved readings'],
     sensor: ['Sensor trends', 'Live values and saved history of one sensor'],
     export: ['Data export', 'Saved readings for any period: table, graphs, summary and Excel'],
+    settings: ['Sensor settings', 'Device web pages, dashboard visibility and location names'],
+    users: ['User management', 'Who can sign in, and what each role may do'],
+    account: ['My account', 'Your role and password'],
   };
   const page = $derived(PAGES[route.name] ?? PAGES.overview);
   const current = $derived(route.name === 'sensor' ? 'locations' : route.name);
@@ -41,6 +64,11 @@
   $effect(() => { document.title = `${page[0]} · Temperature & Humidity Monitoring`; });
 </script>
 
+{#if !auth.checked}
+  <p class="booting" aria-live="polite">Loading…</p>
+{:else if !auth.user}
+  <Login />
+{:else}
 <div class="shell">
   <aside class="side no-print">
     <a class="brand" href="#/">
@@ -51,18 +79,25 @@
       </span>
     </a>
     <nav class="nav" aria-label="Main">
-      {#each NAV as n (n.id)}
+      {#each nav as n (n.id)}
         <a href={n.href} aria-current={current === n.id ? 'page' : undefined}>
           <span class="ni" aria-hidden="true">{n.icon}</span>{n.label}
         </a>
       {/each}
     </nav>
     <div class="side-foot">
+      <a class="user" href="#/account" aria-current={route.name === 'account' ? 'page' : undefined} title="My account">
+        <span class="avatar" aria-hidden="true">{(auth.user.full_name || auth.user.username).slice(0, 1).toUpperCase()}</span>
+        <span class="who"><strong>{auth.user.full_name || auth.user.username}</strong><span class="b2">{auth.user.role_label}</span></span>
+      </a>
+      {#if !auth.user.open}<button class="signout" onclick={logout}>Sign out</button>{/if}
       <span class="conn" class:on={live.connected} role="status">
         <i aria-hidden="true"></i>{live.connected ? 'Live feed connected' : live.everConnected ? 'Reconnecting…' : 'Connecting…'}
       </span>
       <span class="b2">{sensors.size} sensor{sensors.size === 1 ? '' : 's'} · times in PHT</span>
     </div>
+    <a class="m-user" href="#/account" title="{auth.user.username}: {auth.user.role_label}" aria-label="My account">
+      {(auth.user.full_name || auth.user.username).slice(0, 1).toUpperCase()}</a>
   </aside>
 
   <div class="main-col">
@@ -86,7 +121,18 @@
     </header>
 
     <main>
-      {#if route.name === 'sensor'}
+      {#if !allowedHere}
+        <div class="panel denied" role="alert">
+          <strong>Not available for your role ({auth.user.role_label}).</strong>
+          <a href="#/">Back to the overview</a>
+        </div>
+      {:else if route.name === 'users'}
+        <Users />
+      {:else if route.name === 'settings'}
+        <Settings />
+      {:else if route.name === 'account'}
+        <Account />
+      {:else if route.name === 'sensor'}
         {#key route.id}<SensorDetail id={route.id} />{/key}
       {:else if route.name === 'export'}
         <Export />
@@ -100,6 +146,7 @@
     </main>
   </div>
 </div>
+{/if}
 
 <style>
   .shell {
@@ -138,6 +185,25 @@
     margin-top: auto; display: flex; flex-direction: column; gap: 4px;
     padding: 14px 16px; border-top: 1px solid var(--sidebar-line); font-size: 12.5px; color: var(--sidebar-ink);
   }
+  .user {
+    display: flex; align-items: center; gap: 10px; margin: -6px -8px 2px; padding: 6px 8px; border-radius: 7px;
+    color: #fff; text-decoration: none;
+  }
+  .user:hover, .user[aria-current="page"] { background: var(--sidebar-2); }
+  .avatar, .m-user {
+    display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; text-decoration: none;
+  }
+  .who { display: flex; flex-direction: column; min-width: 0; }
+  .who strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .signout {
+    align-self: flex-start; margin: 0 0 8px; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--sidebar-line); background: transparent; color: var(--sidebar-ink); font: inherit; font-size: 12px;
+  }
+  .signout:hover { background: var(--sidebar-2); color: #fff; }
+  .m-user { display: none; }
+  .booting { margin: 40vh auto 0; text-align: center; color: var(--ink-2); }
+  .denied { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .conn { display: inline-flex; align-items: center; gap: 7px; }
   .conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .conn.on i { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .25); }
@@ -171,6 +237,7 @@
     }
     .brand { padding: 8px 10px; border-bottom: 0; }
     .brand-text, .side-foot { display: none; }
+    .m-user { display: grid; margin: 0 10px 0 auto; width: 30px; height: 30px; font-size: 13px; }
     .nav { flex-direction: row; gap: 2px; padding: 6px 6px 6px 0; overflow-x: auto; scrollbar-width: none; }
     .nav a { padding: 8px 10px; font-size: 13px; }
     .ni { display: none; }

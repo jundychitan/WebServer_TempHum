@@ -1,6 +1,7 @@
 <script>
   import Sparkline from './Sparkline.svelte';
   import StatusBadge from './StatusBadge.svelte';
+  import DeviceLink from './DeviceLink.svelte';
   import { STATE_INFO, VALUE_STATUS, displayName, sensorState } from '../lib/status.js';
   import { fmtAgo, fmtValue } from '../lib/format.js';
   import { live } from '../lib/live.svelte.js';
@@ -15,11 +16,16 @@
   const hStatus = $derived(VALUE_STATUS[sensor.humidity_status]);
 </script>
 
-<a class="card state-{state}" href={sensor.sensor_id ? sensorHref(sensor.sensor_id) : undefined}
-   aria-label="{displayName(sensor)}, {STATE_INFO[state].label}">
+<article class="card state-{state}" class:linked={!!sensor.sensor_id}>
   <div class="top">
     <div class="name">
-      <strong title={sensor.name ? `${sensor.name} (${sensor.device_id ?? sensor.mac})` : undefined}>{displayName(sensor)}</strong>
+      {#if sensor.sensor_id}
+        <!-- The name's link covers the whole card; the IP link sits above it -->
+        <a class="stretch" href={sensorHref(sensor.sensor_id)} aria-label="{displayName(sensor)}, {STATE_INFO[state].label}"
+           title={sensor.name ? `${sensor.name} (${sensor.device_id ?? sensor.mac})` : undefined}><strong>{displayName(sensor)}</strong></a>
+      {:else}
+        <strong>{displayName(sensor)}</strong>
+      {/if}
       {#if sensor.simulated}<span class="tag" title="Device is in simulation mode">sim</span>{/if}
     </div>
     <StatusBadge info={STATE_INFO[state]} compact />
@@ -54,9 +60,9 @@
 
   <div class="foot">
     <span>{sensor.received_at ? `Updated ${fmtAgo(sensor.received_at, live.now)}` : 'No data yet'}</span>
-    <span class="mono">{sensor.mac}</span>
+    <span class="ipcell" title={sensor.mac}><DeviceLink ip={sensor.ip} /></span>
   </div>
-</a>
+</article>
 
 <style>
   .card {
@@ -70,7 +76,13 @@
     min-width: 0;
     transition: box-shadow .15s, border-color .15s;
   }
-  .card[href]:hover { border-color: var(--accent); }
+  .card { position: relative; }
+  .card.linked:hover { border-color: var(--accent); }
+  .card:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .stretch { color: inherit; text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .stretch::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+  .stretch:focus-visible { outline: none; }
+  .ipcell { font-size: 11.5px; }
   .card.state-alarm { box-shadow: inset 3px 0 0 var(--critical); border-color: var(--crit-line); }
   .card.state-error { box-shadow: inset 3px 0 0 var(--warning); border-color: var(--warn-line); }
 
